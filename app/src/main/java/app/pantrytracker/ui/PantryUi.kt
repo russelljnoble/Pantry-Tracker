@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,6 +57,7 @@ fun PantryUi(model: PantryViewModel) {
         NavHost(nav, startDestination = "items") {
             composable("items") { ItemsScreen(model, openForm) { BottomBar(nav, "items") } }
             composable("cleanup") { CleanupScreen(model, openForm) { BottomBar(nav, "cleanup") } }
+            composable("household") { HouseholdScreen(model) { BottomBar(nav, "household") } }
             composable("edit") { EditScreen(model, onClose = { nav.popBackStack("edit", inclusive = true) }) }
         }
     }
@@ -67,6 +69,7 @@ private fun BottomBar(nav: NavHostController, current: String) {
         listOf(
             Triple("items", "Items", Icons.Filled.Home),
             Triple("cleanup", "Clean-up", Icons.Filled.DateRange),
+            Triple("household", "Household", Icons.Filled.Person),
         ).forEach { (route, label, icon) ->
             NavigationBarItem(
                 selected = route == current,

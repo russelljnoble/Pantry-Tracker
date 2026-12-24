@@ -72,4 +72,20 @@ class PantryTest {
         assertEquals("Other", guess("en:steaks-of-unknown"))
         assertEquals("Other", guess())
     }
+
+    @Test fun `household codes survive being typed by hand`() {
+        val code = newCode()
+        assertEquals(code, parseCode(" ${displayCode(code).lowercase()} "))
+        assertNull(parseCode("ABCD-234"))
+        assertNull(parseCode("ABCD-2340")) // 0 is never used.
+    }
+
+    @Test fun `items keep every field when shared`() {
+        val item = Item(
+            barcode = "1", name = "Milk", brand = "Acme", location = "Fridge", category = "Dairy & eggs",
+            tags = "a, b", quantity = 3, expiryDay = today, notes = "Open", remoteId = "x",
+        )
+        assertEquals(item, itemFromRemote("x", item.toRemote()))
+        assertEquals(1, itemFromRemote("x", emptyMap()).quantity)
+    }
 }

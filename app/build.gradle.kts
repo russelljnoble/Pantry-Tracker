@@ -5,6 +5,10 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Household sharing needs your own Firebase project (see README). Without this file the app
+// still builds, with sharing switched off.
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 android {
     namespace = "app.pantrytracker"
     compileSdk = 36
@@ -13,8 +17,8 @@ android {
         applicationId = "app.pantrytracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // A shared debug key, so an APK built on any machine installs over the
@@ -52,6 +56,11 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.2")
     implementation("androidx.work:work-runtime:2.10.5")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+
+    implementation(platform("com.google.firebase:firebase-bom:34.4.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

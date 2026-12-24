@@ -1,0 +1,55 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // A household's id is its join code: knowing it is what lets someone in, so
+    // households can be fetched by id but never listed.
+    match /households/{code} {
+      function uid() { return request.auth.uid; }
+      function old() { return resource.data; }
+      function new() { return request.resource.data; }
+      function changesOnly(fields) { return new().diff(old()).affectedKeys().hasOnly(fields); }
+      function validSchedule() {
+        return (new().nextCleanup == null || new().nextCleanup is int)
+          && new().cleanupEveryDays is int;
+      }
+
+      allow get: if request.auth != null;
+
+      allow create: if request.auth != null
+        && code.matches('^[A-Z2-9]{8}$')
+        && new().keys().hasOnly(['members', 'nextCleanup', 'cleanupEveryDays'])
+        && new().members == [uid()]
+        && validSchedule();
+
+      // Join: add yourself, and nobody else.
+      allow update: if request.auth != null
+        && changesOnly(['members'])
+        && new().members.toSet() == old().members.toSet().union([uid()].toSet())
+        && new().members.size() <= 20;
+
+      // Leave: remove yourself, and nobody else.
+      allow update: if request.auth != null
+        && changesOnly(['members'])
+        && new().members.toSet() == old().members.toSet().difference([uid()].toSet());
+
+      // Members can change the clean-up schedule.
+      allow update: if request.auth != null
+        && uid() in old().members
+        && changesOnly(['nextCleanup', 'cleanupEveryDays'])
+        && validSchedule();
+
+      match /items/{item} {
+        function isMember() {
+          return request.auth != null && request.auth.uid in
+            get(/databases/$(database)/documents/households/$(code)).data.members;
+        }
+        allow read, delete: if isMember();
+        allow create, update: if isMember()
+          && request.resource.data.name is string
+          && request.resource.data.keys().hasOnly(['barcode', 'name', 'brand', 'location',
+            'category', 'tags', 'quantity', 'expiryDay', 'notes']);
+      }
+    }
+  }
+}

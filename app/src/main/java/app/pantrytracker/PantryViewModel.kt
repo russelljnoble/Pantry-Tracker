@@ -20,14 +20,43 @@ import kotlinx.coroutines.launch
 
 class PantryViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = PantryDatabase.get(app).dao()
-    private val store = SettingsStore(app)
+    private val store = SettingsStore.get(app)
+    private val household = Household.get(app)
     private var lookup: Job? = null
 
     /** Null until the database has been read. */
     val items = dao.items().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    var settings by mutableStateOf(store.load())
+    var settings by mutableStateOf(store.settings.value)
         private set
+
+    init { viewModelScope.launch { store.settings.collect { settings = it } } }
+
+    val householdAvailable get() = household.available
+    val householdCode = household.code
+    val householdProblem = household.problem
+    var householdBusy by mutableStateOf(false)
+        private set
+    var householdError by mutableStateOf<String?>(null)
+        private set
+
+    fun createHousehold() = householdAction { household.create() }
+    fun joinHousehold(code: String) = householdAction { household.join(code) }
+    fun leaveHousehold() = householdAction { household.leave() }
+
+    private fun householdAction(action: suspend () -> Unit) {
+        if (householdBusy) return
+        householdBusy = true
+        householdError = null
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: HouseholdException) {
+                householdError = e.message
+            }
+            householdBusy = false
+        }
+    }
 
     /** The item in the add/edit form. */
     var draft by mutableStateOf(Item())
@@ -76,18 +105,21 @@ class PantryViewModel(app: Application) : AndroidViewModel(app) {
             tags = parseTags(draft.tags).joinToString(", "),
         )
         viewModelScope.launch {
-            dao.save(item)
+            household.save(item)
             item.barcode?.let { dao.save(Product(it, item.name, item.brand, item.category)) }
         }
     }
 
-    fun delete(item: Item) { viewModelScope.launch { dao.delete(item) } }
-    fun restore(item: Item) { viewModelScope.launch { dao.save(item) } }
+    fun delete(item: Item) { viewModelScope.launch { household.delete(item) } }
+    fun restore(item: Item) { viewModelScope.launch { household.save(item) } }
 
     fun update(new: Settings) {
         val timeChanged = new.reminderMinute != settings.reminderMinute
+        val scheduleChanged = new.nextCleanup != settings.nextCleanup ||
+            new.cleanupEveryDays != settings.cleanupEveryDays
         settings = new
         store.save(new)
+        if (scheduleChanged) household.saveSchedule(new)
         if (timeChanged) scheduleReminders(getApplication(), new.reminderMinute, replace = true)
     }
 

@@ -1,0 +1,11 @@
+{
+  "name": "pantry-tracker-rules-test",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "firebase emulators:exec --config ../firebase.json --project demo-pantry --only firestore,auth 'node --test'" },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "firebase": "^12.0.0",
+    "firebase-tools": "^14.0.0"
+  }
+}

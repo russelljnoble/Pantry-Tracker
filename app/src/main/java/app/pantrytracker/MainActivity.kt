@@ -15,4 +15,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { PantryUi(model) }
     }
+
+    override fun onStart() {
+        super.onStart()
+        Household.get(this).startSync()
+    }
 }

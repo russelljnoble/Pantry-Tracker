@@ -69,5 +69,9 @@ class AppSmokeTest {
         screenshot("cleanup")
         app.onNodeWithText("Finish clean-up").performClick()
         waitFor("Next clean-up:")
+
+        // Tests have no Firebase project, so sharing must be off rather than crash.
+        app.onNodeWithText("Household").performClick()
+        waitFor("isn't set up in this build")
     }
 }

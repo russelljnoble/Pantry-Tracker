@@ -25,6 +25,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 private const val CHANNEL = "reminders"
 
@@ -35,26 +37,40 @@ data class Settings(
     val cleanupEveryDays: Int = 7,
 )
 
-class SettingsStore(context: Context) {
+class SettingsStore private constructor(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    fun load() = Settings(
+    private fun load() = Settings(
         soonDays = prefs.getInt("soonDays", 3),
         reminderMinute = prefs.getInt("reminderMinute", 9 * 60),
         nextCleanup = prefs.getLong("nextCleanup", -1).takeIf { it >= 0 },
         cleanupEveryDays = prefs.getInt("cleanupEveryDays", 7),
     )
 
-    fun save(settings: Settings) = prefs.edit {
-        putInt("soonDays", settings.soonDays)
-        putInt("reminderMinute", settings.reminderMinute)
-        putLong("nextCleanup", settings.nextCleanup ?: -1)
-        putInt("cleanupEveryDays", settings.cleanupEveryDays)
+    private val state = MutableStateFlow(load())
+    val settings: StateFlow<Settings> = state
+
+    fun save(settings: Settings) {
+        prefs.edit {
+            putInt("soonDays", settings.soonDays)
+            putInt("reminderMinute", settings.reminderMinute)
+            putLong("nextCleanup", settings.nextCleanup ?: -1)
+            putInt("cleanupEveryDays", settings.cleanupEveryDays)
+        }
+        state.value = settings
     }
 
     var lastChecked: Long
         get() = prefs.getLong("lastChecked", LocalDate.now().toEpochDay() - 1)
         set(value) = prefs.edit { putLong("lastChecked", value) }
+
+    companion object {
+        @Volatile private var instance: SettingsStore? = null
+
+        fun get(context: Context): SettingsStore = instance ?: synchronized(this) {
+            instance ?: SettingsStore(context.applicationContext).also { instance = it }
+        }
+    }
 }
 
 class PantryApp : Application(), Configuration.Provider {
@@ -68,7 +84,7 @@ class PantryApp : Application(), Configuration.Provider {
                 CHANNEL, "Expiry and clean-up reminders", NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
-        scheduleReminders(this, SettingsStore(this).load().reminderMinute, replace = false)
+        scheduleReminders(this, SettingsStore.get(this).settings.value.reminderMinute, replace = false)
     }
 }
 
@@ -89,8 +105,10 @@ fun scheduleReminders(context: Context, minuteOfDay: Int, replace: Boolean) {
 
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val store = SettingsStore(applicationContext)
-        val settings = store.load()
+        // Pick up what the rest of the household changed since the app was last open.
+        Household.get(applicationContext).refresh()
+        val store = SettingsStore.get(applicationContext)
+        val settings = store.settings.value
         val today = LocalDate.now().toEpochDay()
         val items = PantryDatabase.get(applicationContext).dao().itemsNow()
         val text = reminderText(items, today, store.lastChecked, settings.soonDays, settings.nextCleanup)
