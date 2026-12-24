@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.work.Configuration
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -56,7 +57,10 @@ class SettingsStore(context: Context) {
         set(value) = prefs.edit { putLong("lastChecked", value) }
 }
 
-class PantryApp : Application() {
+class PantryApp : Application(), Configuration.Provider {
+    // WorkManager starts on first use; its automatic start-up is removed in the manifest.
+    override val workManagerConfiguration get() = Configuration.Builder().build()
+
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
