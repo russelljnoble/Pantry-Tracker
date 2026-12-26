@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.pantrytracker.data.PantryDatabase
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -33,9 +34,11 @@ class MigrationTest {
             db.version = 1
         }
         val room = Room.databaseBuilder(context, PantryDatabase::class.java, "old.db")
-            .addMigrations(PantryDatabase.MIGRATION_1_2).build()
+            .addMigrations(PantryDatabase.MIGRATION_1_2, PantryDatabase.MIGRATION_2_3).build()
         val items = room.dao().itemsNow()
+        val remembered = room.dao().remembered().first()
         room.close()
+        assertEquals(setOf("Milk", "Eggs"), remembered.map { it.name }.toSet())
         assertEquals(listOf("Milk", "Eggs"), items.map { it.name })
         assertEquals(20_000L, items[0].expiryDay)
         assertEquals(2, items.map { it.remoteId }.filter { it.length == 32 }.distinct().size)

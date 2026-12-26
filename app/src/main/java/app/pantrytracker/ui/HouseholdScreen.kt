@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,57 +41,62 @@ fun HouseholdScreen(model: PantryViewModel, bottomBar: @Composable () -> Unit) {
     var typed by rememberSaveable { mutableStateOf("") }
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Household") }) }, bottomBar = bottomBar) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Household", style = MaterialTheme.typography.headlineMedium) }) }, bottomBar = bottomBar) { padding ->
         Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(padding).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!model.householdAvailable) {
-                Text("Household sharing isn't set up in this build of the app.")
+                Text("Household sharing isn't set up in this build of the app.", Modifier.padding(20.dp))
                 return@Column
             }
-            if (model.householdBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            (model.householdError ?: problem)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (model.householdBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+            (model.householdError ?: problem)?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
 
             val current = code
             if (current == null) {
-                Text("Share one pantry with the people you live with. Everyone can add, edit and remove items.")
-                Text("Items already on this phone will be added to the household.")
-                Button(
-                    onClick = model::createHousehold, enabled = !model.householdBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Create a household") }
-                HorizontalDivider()
-                Text("Or join one", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Household code") },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false,
-                    ),
-                )
-                OutlinedButton(
-                    onClick = { model.joinHousehold(typed) },
-                    enabled = typed.isNotBlank() && !model.householdBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Join") }
+                Panel(MaterialTheme.colorScheme.surfaceContainerLowest) {
+                    Text("Share one pantry with the people you live with. Everyone can add, edit and remove items.")
+                    Text("Items already on this phone will be added to the household.")
+                    Button(
+                        onClick = model::createHousehold, enabled = !model.householdBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Create a household") }
+                }
+                Panel(MaterialTheme.colorScheme.surfaceContainerLowest) {
+                    Text("Or join one", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Household code") },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false,
+                        ),
+                    )
+                    OutlinedButton(
+                        onClick = { model.joinHousehold(typed) },
+                        enabled = typed.isNotBlank() && !model.householdBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Join") }
+                }
             } else {
-                Text("Your household code", style = MaterialTheme.typography.titleMedium)
-                Text(displayCode(current), style = MaterialTheme.typography.displaySmall)
-                Text("Anyone with this code can join and change the pantry, so only share it with your household.")
-                Button(
-                    onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
-                            Intent.EXTRA_TEXT, "Join our Pantry Tracker household with the code ${displayCode(current)}",
-                        )
-                        context.startActivity(Intent.createChooser(send, null))
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Share code") }
-                OutlinedButton(
-                    onClick = { confirmLeave = true }, enabled = !model.householdBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Leave household") }
+                Panel(MaterialTheme.colorScheme.primaryContainer) {
+                    Text("Your household code", style = MaterialTheme.typography.titleSmall)
+                    Text(displayCode(current), style = MaterialTheme.typography.displaySmall)
+                    Text("Anyone with this code can join and change the pantry, so only share it with your household.")
+                    Button(
+                        onClick = {
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
+                                Intent.EXTRA_TEXT, "Join our Pantry Tracker household with the code ${displayCode(current)}",
+                            )
+                            context.startActivity(Intent.createChooser(send, null))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Share code") }
+                    OutlinedButton(
+                        onClick = { confirmLeave = true }, enabled = !model.householdBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Leave household") }
+                }
             }
         }
     }

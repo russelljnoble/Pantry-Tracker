@@ -5,6 +5,8 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
@@ -54,6 +56,29 @@ data class Product(
     val category: String,
 )
 
+/** The details last used for a name, to suggest when it is typed again. Outlives the item. */
+@Entity(tableName = "remembered")
+data class Remembered(
+    @PrimaryKey val nameKey: String,
+    val name: String,
+    val brand: String,
+    val location: String,
+    val category: String,
+    val tags: String,
+)
+
+fun Item.remembered() = Remembered(name.trim().lowercase(), name.trim(), brand, location, category, tags)
+
+/** Matches the start of any word in the name, once three characters are typed. */
+fun suggestions(typed: String, known: List<Remembered>): List<Remembered> {
+    val query = typed.trim().lowercase()
+    if (query.length < 3) return emptyList()
+    return known
+        .filter { it.nameKey.startsWith(query) || " $query" in it.nameKey }
+        .sortedWith(compareBy({ !it.nameKey.startsWith(query) }, { it.nameKey }))
+        .take(4)
+}
+
 @Dao
 interface PantryDao {
     // SQLite sorts nulls first, so undated items are pushed to the end explicitly.
@@ -70,7 +95,21 @@ interface PantryDao {
 
     /** Saves by [Item.remoteId], so an item arriving from two places at once is stored once. */
     @Transaction
-    suspend fun save(item: Item) = upsert(item.copy(id = localId(item.remoteId) ?: 0))
+    suspend fun store(item: Item) = upsert(item.copy(id = localId(item.remoteId) ?: 0))
+
+    @Transaction
+    suspend fun save(item: Item) {
+        store(item)
+        if (item.name.isNotBlank()) remember(item.remembered())
+    }
+
+    @Upsert suspend fun remember(item: Remembered)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun rememberIfNew(items: List<Remembered>)
+
+    @Query("SELECT * FROM remembered")
+    fun remembered(): Flow<List<Remembered>>
 
     @Query("DELETE FROM items WHERE remoteId = :remoteId")
     suspend fun delete(remoteId: String)
@@ -78,7 +117,8 @@ interface PantryDao {
     /** Applies household items. Removes others only when [complete], i.e. the server's full list. */
     @Transaction
     suspend fun applyHousehold(items: List<Item>, removed: List<String>, complete: Boolean) {
-        items.forEach { save(it) }
+        items.forEach { store(it) }
+        rememberIfNew(items.filter { it.name.isNotBlank() }.map { it.remembered() })
         removed.forEach { delete(it) }
         if (complete) {
             val known = items.map { it.remoteId }.toSet()
@@ -92,7 +132,7 @@ interface PantryDao {
     @Upsert suspend fun save(product: Product)
 }
 
-@Database(entities = [Item::class, Product::class], version = 2)
+@Database(entities = [Item::class, Product::class, Remembered::class], version = 3)
 abstract class PantryDatabase : RoomDatabase() {
     abstract fun dao(): PantryDao
 
@@ -105,12 +145,29 @@ abstract class PantryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE remembered (nameKey TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, " +
+                        "location TEXT NOT NULL, category TEXT NOT NULL, tags TEXT NOT NULL, PRIMARY KEY(nameKey))",
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO remembered SELECT lower(trim(name)), trim(name), brand, location, " +
+                        "category, tags FROM items WHERE trim(name) != ''",
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO remembered SELECT lower(trim(name)), trim(name), brand, 'Pantry', " +
+                        "category, '' FROM products WHERE trim(name) != ''",
+                )
+            }
+        }
+
         @Volatile private var instance: PantryDatabase? = null
 
         fun get(context: Context): PantryDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, PantryDatabase::class.java, "pantry.db",
-            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
     }
 }

@@ -1,8 +1,6 @@
 package app.pantrytracker.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
@@ -16,15 +14,12 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -35,23 +30,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF2E6B4F),
-    primaryContainer = Color(0xFFB8E6CD),
-    onPrimaryContainer = Color(0xFF002114),
-    secondaryContainer = Color(0xFFD5E8DC),
-)
-private val Dark = darkColorScheme(
-    primary = Color(0xFF9DD4B5),
-    onPrimary = Color(0xFF003824),
-    primaryContainer = Color(0xFF155239),
-    onPrimaryContainer = Color(0xFFB8E6CD),
-    secondaryContainer = Color(0xFF364B3F),
-)
-
 @Composable
 fun PantryUi(model: PantryViewModel) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light) {
+    PantryTheme {
         val nav = rememberNavController()
         val openForm = { nav.navigate("edit") { launchSingleTop = true } }
         NavHost(nav, startDestination = "items") {
@@ -65,7 +46,7 @@ fun PantryUi(model: PantryViewModel) {
 
 @Composable
 private fun BottomBar(nav: NavHostController, current: String) {
-    NavigationBar {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         listOf(
             Triple("items", "Items", Icons.Filled.Home),
             Triple("cleanup", "Clean-up", Icons.Filled.DateRange),

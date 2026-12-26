@@ -10,6 +10,7 @@ import app.pantrytracker.data.Item
 import app.pantrytracker.data.PantryDatabase
 import app.pantrytracker.data.Product
 import app.pantrytracker.data.ProductLookup
+import app.pantrytracker.data.Remembered
 import app.pantrytracker.data.parseTags
 import java.io.IOException
 import java.time.LocalDate
@@ -26,6 +27,17 @@ class PantryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Null until the database has been read. */
     val items = dao.items().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Everything added before, for suggestions while typing a name. */
+    val remembered = dao.remembered().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Fills the form from an earlier item. Expiry, quantity and notes belong to the new one. */
+    fun fillFrom(known: Remembered) {
+        draft = draft.copy(
+            name = known.name, brand = known.brand, location = known.location,
+            category = known.category, tags = known.tags,
+        )
+    }
 
     var settings by mutableStateOf(store.settings.value)
         private set

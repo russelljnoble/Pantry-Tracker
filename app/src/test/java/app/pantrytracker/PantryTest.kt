@@ -3,6 +3,8 @@ package app.pantrytracker
 import app.pantrytracker.data.Item
 import app.pantrytracker.data.ProductLookup
 import app.pantrytracker.data.parseTags
+import app.pantrytracker.data.remembered
+import app.pantrytracker.data.suggestions
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -87,5 +89,14 @@ class PantryTest {
         )
         assertEquals(item, itemFromRemote("x", item.toRemote()))
         assertEquals(1, itemFromRemote("x", emptyMap()).quantity)
+    }
+
+    @Test fun `suggestions start at three letters and match word starts`() {
+        val known = listOf("Oat milk", "Milk", "Milo", "Vermicelli").map { Item(name = it).remembered() }
+        fun names(typed: String) = suggestions(typed, known).map { it.name }
+        assertEquals(emptyList<String>(), names("mi"))
+        assertEquals(emptyList<String>(), names("mi "))
+        assertEquals(listOf("Milk", "Milo", "Oat milk"), names("MIL"))
+        assertEquals(listOf("Milk", "Oat milk"), names("milk"))
     }
 }

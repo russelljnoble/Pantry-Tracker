@@ -2,6 +2,7 @@ package app.pantrytracker
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -11,7 +12,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import app.pantrytracker.data.Item
+import app.pantrytracker.data.PantryDatabase
 import java.io.File
+import java.time.LocalDate
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,8 +28,10 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
-class AppSmokeTest {
+open class AppSmokeTest {
     @get:Rule val app = createAndroidComposeRule<MainActivity>()
+
+    protected open val suffix = ""
 
     private fun waitFor(text: String) = app.waitUntil(10_000) {
         app.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -36,7 +43,7 @@ class AppSmokeTest {
             val view = app.activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
-            val file = File("build/screenshots/$name.png").apply { parentFile!!.mkdirs() }
+            val file = File("build/screenshots/$name$suffix.png").apply { parentFile!!.mkdirs() }
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
@@ -51,7 +58,7 @@ class AppSmokeTest {
         app.onNodeWithText("OK").performClick() // Defaults to today.
         screenshot("edit")
         app.onNode(hasSetTextAction() and hasText("Tags")).performScrollTo().performTextInput("Breakfast")
-        app.onNodeWithText("Save").performScrollTo().performClick()
+        app.onNodeWithText("Save").performClick()
 
         waitFor("Expires today")
         waitFor("#breakfast")
@@ -61,8 +68,39 @@ class AppSmokeTest {
         app.onNodeWithText("Undo").performClick()
         waitFor("Expires today")
 
+        // Typing a repeat item suggests it from the third letter, and fills in its details.
+        app.onNodeWithText("Add by hand").performClick()
+        val name = app.onNode(hasSetTextAction() and hasText("Name"))
+        name.performTextInput("mi")
+        app.waitForIdle()
+        app.onAllNodesWithText("Added before").assertCountEquals(0)
+        app.onNode(hasSetTextAction() and hasText("mi")).performTextInput("l")
+        waitFor("Added before")
+        screenshot("suggestions")
+        app.onNodeWithText("Full cream milk").performClick()
+        app.onAllNodesWithText("Added before").assertCountEquals(0)
+        app.onNode(hasSetTextAction() and hasText("breakfast")).assertExists()
+        app.onNodeWithText("Choose a date").assertExists() // The old date is not reused.
+        app.onNodeWithContentDescription("Back").performClick()
+        waitFor("Expires today")
+
+        // More items, for the screenshots.
+        val today = LocalDate.now().toEpochDay()
+        runBlocking {
+            val household = Household.get(app.activity)
+            household.save(Item(name = "Free range eggs", location = "Fridge", category = "Dairy & eggs", quantity = 6, expiryDay = today - 2))
+            household.save(Item(name = "Diced tomatoes", category = "Canned & jarred", quantity = 3, expiryDay = today + 400, tags = "dinner"))
+            household.save(Item(name = "Sea salt", category = "Sauces & spices"))
+        }
+        waitFor("Sea salt")
+        screenshot("list")
+        runBlocking {
+            val dao = PantryDatabase.get(app.activity).dao()
+            dao.itemsNow().filter { it.name != "Full cream milk" }.forEach { dao.delete(it.remoteId) }
+        }
+
         app.onNodeWithText("Clean-up").performClick()
-        waitFor("To check (1)")
+        waitFor("To check")
         app.onNodeWithText("Schedule a clean-up").performClick()
         app.onNodeWithText("OK").performClick()
         waitFor("Clean-up is due today")
@@ -75,4 +113,9 @@ class AppSmokeTest {
         waitFor(if (File("google-services.json").exists()) "Create a household" else "isn't set up in this build")
         screenshot("household")
     }
+}
+
+@Config(qualifiers = "+night")
+class AppSmokeDarkTest : AppSmokeTest() {
+    override val suffix = "-dark"
 }

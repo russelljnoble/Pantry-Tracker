@@ -3,6 +3,7 @@
 An Android app for logging what is in your pantry, fridge and freezer.
 
 - Scan a barcode to look the product up, or add an item by hand
+- Get suggestions for things you have added before, from the third letter
 - Record expiry date, location, category, tags, quantity and notes
 - Search and filter; the items expiring first are at the top
 - Schedule repeating clean-ups, with a list of what has expired or is about to
@@ -43,3 +44,7 @@ syncing against local emulators (needs Node and Java 21):
     npm test
     npx firebase emulators:exec --config ../firebase.json --project demo-pantry \
       --only firestore,auth "cd .. && ./gradlew testDebugUnitTest"
+
+## Fonts
+
+Bricolage Grotesque and Figtree, under the SIL Open Font License (see `licenses/`).

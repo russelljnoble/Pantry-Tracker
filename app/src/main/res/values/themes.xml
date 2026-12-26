@@ -1,4 +1,7 @@
 <resources>
-    <style name="Theme.PantryTracker" parent="android:Theme.Material.Light.NoActionBar" />
-    <color name="launcher_background">#2E6B4F</color>
+    <style name="Theme.PantryTracker" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+    <color name="window_background">#F1F5EE</color>
+    <color name="launcher_background">#1F5B43</color>
 </resources>
