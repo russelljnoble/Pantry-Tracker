@@ -20,6 +20,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.pantrytracker.data.PantryDatabase
+import com.google.firebase.FirebaseApp
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -79,6 +80,8 @@ class PantryApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Does nothing if Firebase has already started, or if this build has no Firebase project.
+        FirebaseApp.initializeApp(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(
                 CHANNEL, "Expiry and clean-up reminders", NotificationManager.IMPORTANCE_DEFAULT,

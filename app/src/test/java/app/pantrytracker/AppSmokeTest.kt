@@ -72,7 +72,7 @@ class AppSmokeTest {
 
         // Sharing is offered only in builds that have a Firebase project.
         app.onNodeWithText("Household").performClick()
-        waitFor(if (Household.get(app.activity).available) "Create a household" else "isn't set up in this build")
+        waitFor(if (File("google-services.json").exists()) "Create a household" else "isn't set up in this build")
         screenshot("household")
     }
 }
