@@ -70,8 +70,9 @@ class AppSmokeTest {
         app.onNodeWithText("Finish clean-up").performClick()
         waitFor("Next clean-up:")
 
-        // Tests have no Firebase project, so sharing must be off rather than crash.
+        // Sharing is offered only in builds that have a Firebase project.
         app.onNodeWithText("Household").performClick()
-        waitFor("isn't set up in this build")
+        waitFor(if (Household.get(app.activity).available) "Create a household" else "isn't set up in this build")
+        screenshot("household")
     }
 }
