@@ -30,6 +30,16 @@ android {
         keyPassword = "android"
     }
 
+    buildTypes {
+        // The build to share: unused code is stripped, which makes it about a quarter of the size.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug") // Same key, so it installs over earlier versions.
+        }
+    }
+
     buildFeatures { compose = true }
     testOptions.unitTests {
         isIncludeAndroidResources = true
