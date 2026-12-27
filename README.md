@@ -2,6 +2,9 @@
 
 An Android app for logging what is in your pantry, fridge and freezer.
 
+**[Download the latest APK](https://github.com/russelljnoble/Pantry-Tracker/releases/latest)**
+(Android 8 or later). Open it on your phone and allow installs from that source when asked.
+
 - Scan a barcode to look the product up, or add an item by hand
 - Get suggestions for things you have added before, from the third letter
 - Record expiry date, location, category, tags, quantity and notes
