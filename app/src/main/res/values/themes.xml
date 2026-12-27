@@ -2,6 +2,6 @@
     <style name="Theme.PantryTracker" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
-    <color name="window_background">#F1F5EE</color>
+    <color name="window_background">#F4F5F4</color>
     <color name="launcher_background">#1F5B43</color>
 </resources>

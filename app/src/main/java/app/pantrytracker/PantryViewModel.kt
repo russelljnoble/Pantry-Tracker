@@ -70,6 +70,9 @@ class PantryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Set when the widget opened the app, until a screen has acted on it. */
+    var widgetTap by mutableStateOf<WidgetTap?>(null)
+
     /** The item in the add/edit form. */
     var draft by mutableStateOf(Item())
     var lookingUp by mutableStateOf(false)

@@ -1,5 +1,6 @@
 package app.pantrytracker
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.test.assertCountEquals
@@ -11,12 +12,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.platform.app.InstrumentationRegistry
 import app.pantrytracker.data.Item
 import app.pantrytracker.data.PantryDatabase
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,10 +98,37 @@ open class AppSmokeTest {
         }
         waitFor("Sea salt")
         screenshot("list")
+        app.onNodeWithText("Good for now").performClick()
+        app.onAllNodesWithText("Diced tomatoes", substring = true).assertCountEquals(0)
+        screenshot("collapsed")
+        app.onNode(hasSetTextAction()).performTextInput("tomato") // Searching looks inside.
+        waitFor("Diced tomatoes")
+        app.onNode(hasSetTextAction()).performTextClearance()
+
+        app.onNodeWithContentDescription("Appearance").performClick()
+        waitFor("Light mode colours")
+        app.onAllNodesWithText("Berry")[0].performClick()
+        app.onAllNodesWithText("Ocean")[1].performScrollTo().performClick()
+        app.onNodeWithText("Classic").performScrollTo().performClick()
+        val look = AppearanceStore.get(app.activity).appearance
+        assertEquals(listOf(Palette.BERRY, Palette.OCEAN), listOf(look.value.lightPalette, look.value.darkPalette))
+        screenshot("appearance")
+        app.onNodeWithText("Match the app's colours").performScrollTo().performClick()
+        app.onNodeWithText("Orange").performScrollTo().performClick()
+        app.onNodeWithText("Scan a barcode").performScrollTo().performClick()
+        screenshot("appearance-widget")
+        app.onNodeWithContentDescription("Back").performClick()
+        waitFor("Sea salt")
+        screenshot("list-restyled")
         runBlocking {
             val dao = PantryDatabase.get(app.activity).dao()
             dao.itemsNow().filter { it.name != "Full cream milk" }.forEach { dao.delete(it.remoteId) }
         }
+
+        // The widget opens an empty form.
+        app.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(app.activity, Intent(ACTION_ADD)) }
+        waitFor("Add item")
+        app.onNodeWithContentDescription("Back").performClick()
 
         app.onNodeWithText("Clean-up").performClick()
         waitFor("To check")

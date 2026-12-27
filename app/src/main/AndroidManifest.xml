@@ -29,6 +29,27 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".WidgetSettingsActivity"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".AddFoodWidget"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/add_food_widget" />
+        </receiver>
+
         <!-- PantryApp provides the WorkManager configuration instead. -->
         <provider
             android:name="androidx.startup.InitializationProvider"

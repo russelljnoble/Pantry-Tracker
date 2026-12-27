@@ -1,6 +1,7 @@
 package app.pantrytracker.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,11 +20,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +42,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,15 +55,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantrytracker.AppearanceStore
 import app.pantrytracker.Freshness
 import app.pantrytracker.PantryViewModel
 import app.pantrytracker.R
+import app.pantrytracker.WidgetTap
 import app.pantrytracker.data.Item
 import app.pantrytracker.data.LOCATIONS
 import app.pantrytracker.data.tagList
@@ -72,12 +81,16 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ItemsScreen(model: PantryViewModel, openForm: () -> Unit, bottomBar: @Composable () -> Unit) {
+fun ItemsScreen(
+    model: PantryViewModel, openForm: () -> Unit, openAppearance: () -> Unit, bottomBar: @Composable () -> Unit,
+) {
     val loaded by model.items.collectAsStateWithLifecycle()
     val today = rememberToday()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val store = AppearanceStore.get(context)
+    val look by store.appearance.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
     var location by rememberSaveable { mutableStateOf<String?>(null) }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -115,13 +128,22 @@ fun ItemsScreen(model: PantryViewModel, openForm: () -> Unit, bottomBar: @Compos
             }
     }
 
+    LaunchedEffect(model.widgetTap) {
+        if (model.widgetTap == WidgetTap.SCAN) {
+            model.widgetTap = null
+            scan()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Pantry", style = MaterialTheme.typography.headlineMedium) },
+                title = {
+                    Text("Pantry Tracker", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 actions = {
-                    FilledTonalButton(modifier = Modifier.padding(end = 16.dp), onClick = { model.edit(Item(location = location ?: LOCATIONS.first())); openForm() }) {
-                        Text("Add by hand")
+                    IconButton(onClick = openAppearance) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Appearance")
                     }
                 },
             )
@@ -129,16 +151,21 @@ fun ItemsScreen(model: PantryViewModel, openForm: () -> Unit, bottomBar: @Compos
         bottomBar = bottomBar,
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = ::scan,
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Scan") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExtendedFloatingActionButton(
+                    onClick = { model.edit(Item(location = location ?: LOCATIONS.first())); openForm() },
+                ) { Text("Add by hand") }
+                ExtendedFloatingActionButton(
+                    onClick = ::scan,
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Scan") },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
         },
     ) { padding ->
-        // Bottom space keeps the Scan button off the last card.
+        // Bottom space keeps the Scan button and Add buttons off the last card.
         LazyColumn(
             Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(bottom = 96.dp),
@@ -173,8 +200,14 @@ fun ItemsScreen(model: PantryViewModel, openForm: () -> Unit, bottomBar: @Compos
             }
             if (loaded != null && shown.isEmpty()) item { EmptyPantry(filtered = items.isNotEmpty()) }
             shown.groupBy { freshness(it.expiryDay, today, model.settings.soonDays) }.forEach { (group, members) ->
-                item(key = group) { SectionTitle(groupTitle(group), members.size) }
-                items(members, key = { it.id }) { item ->
+                // A search looks inside collapsed groups too.
+                val open = search.isNotBlank() || group !in look.collapsed
+                item(key = group) {
+                    SectionTitle(groupTitle(group), members.size, open) {
+                        store.save(look.copy(collapsed = if (open) look.collapsed + group else look.collapsed - group))
+                    }
+                }
+                if (open) items(members, key = { it.id }) { item ->
                     ItemCard(
                         item, today, model.settings.soonDays,
                         onClick = { model.edit(item); openForm() },
@@ -194,15 +227,22 @@ private fun groupTitle(group: Freshness) = when (group) {
 }
 
 @Composable
-fun SectionTitle(title: String, count: Int) {
+fun SectionTitle(title: String, count: Int, open: Boolean = true, onToggle: (() -> Unit)? = null) {
+    val toggle = if (onToggle == null) Modifier else Modifier
+        .clickable(onClickLabel = if (open) "collapse" else "expand", onClick = onToggle)
+        .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
     Row(
-        Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().then(toggle).heightIn(min = 48.dp).padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, Modifier.alignByBaseline(), style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.titleMedium)
         Text(
-            "$count", Modifier.alignByBaseline(),
+            "$count", Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (onToggle != null) Icon(
+            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

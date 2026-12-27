@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Pantry Tracker</string>
+    <string name="widget_label">Add food</string>
+    <string name="widget_description">Add something to your pantry with one tap</string>
 </resources>

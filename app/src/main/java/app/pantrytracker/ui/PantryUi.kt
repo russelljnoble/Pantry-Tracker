@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.pantrytracker.PantryViewModel
+import app.pantrytracker.WidgetTap
+import app.pantrytracker.data.Item
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -35,10 +38,26 @@ fun PantryUi(model: PantryViewModel) {
     PantryTheme {
         val nav = rememberNavController()
         val openForm = { nav.navigate("edit") { launchSingleTop = true } }
+        LaunchedEffect(model.widgetTap) {
+            when (model.widgetTap) {
+                // Leaves a form that is already open alone, so nothing typed is lost.
+                WidgetTap.TYPE -> {
+                    if (nav.currentDestination?.route != "edit") {
+                        model.edit(Item())
+                        openForm()
+                    }
+                    model.widgetTap = null
+                }
+                // The items screen starts the scanner.
+                WidgetTap.SCAN -> nav.popBackStack("items", inclusive = false)
+                null -> Unit
+            }
+        }
         NavHost(nav, startDestination = "items") {
-            composable("items") { ItemsScreen(model, openForm) { BottomBar(nav, "items") } }
+            composable("items") { ItemsScreen(model, openForm, openAppearance = { nav.navigate("appearance") { launchSingleTop = true } }) { BottomBar(nav, "items") } }
             composable("cleanup") { CleanupScreen(model, openForm) { BottomBar(nav, "cleanup") } }
             composable("household") { HouseholdScreen(model) { BottomBar(nav, "household") } }
+            composable("appearance") { AppearanceScreen(onClose = { nav.popBackStack("appearance", inclusive = true) }) }
             composable("edit") { EditScreen(model, onClose = { nav.popBackStack("edit", inclusive = true) }) }
         }
     }

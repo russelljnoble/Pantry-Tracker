@@ -17,8 +17,8 @@ android {
         applicationId = "app.pantrytracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2"
+        versionCode = 5
+        versionName = "1.3"
     }
 
     // A shared debug key, so an APK built on any machine installs over the
@@ -34,7 +34,10 @@ android {
     testOptions.unitTests {
         isIncludeAndroidResources = true
         // The database is one per process, so each test class needs a process of its own.
-        all { it.setForkEvery(1) }
+        all {
+            it.setForkEvery(1)
+            it.maxParallelForks = 3
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

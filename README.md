@@ -10,6 +10,8 @@ An Android app for logging what is in your pantry, fridge and freezer.
 - Record expiry date, location, category, tags, quantity and notes
 - Search and filter; the items expiring first are at the top
 - Schedule repeating clean-ups, with a list of what has expired or is about to
+- Choose colours for light and dark mode, and a font
+- "Add food" home screen widget with its own colour, opacity and corner options
 - Share one pantry with your household using a code
 - Daily reminder when something is close to expiring or a clean-up is due
 
@@ -50,4 +52,4 @@ syncing against local emulators (needs Node and Java 21):
 
 ## Fonts
 
-Bricolage Grotesque and Figtree, under the SIL Open Font License (see `licenses/`).
+Bricolage Grotesque, Figtree, Nunito, Lora and Caveat, under the SIL Open Font License (see `licenses/`).
