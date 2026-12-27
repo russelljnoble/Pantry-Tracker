@@ -17,8 +17,8 @@ android {
         applicationId = "app.pantrytracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.4"
     }
 
     // A shared debug key, so an APK built on any machine installs over the

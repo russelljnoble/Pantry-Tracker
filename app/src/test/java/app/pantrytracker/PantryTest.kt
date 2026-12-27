@@ -5,7 +5,9 @@ import app.pantrytracker.data.ProductLookup
 import app.pantrytracker.data.parseTags
 import app.pantrytracker.data.remembered
 import app.pantrytracker.data.suggestions
+import app.pantrytracker.ui.wheelDate
 import java.io.IOException
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -98,5 +100,11 @@ class PantryTest {
         assertEquals(emptyList<String>(), names("mi "))
         assertEquals(listOf("Milk", "Milo", "Oat milk"), names("MIL"))
         assertEquals(listOf("Milk", "Oat milk"), names("milk"))
+    }
+
+    @Test fun `wheel positions past the end of a month mean its last day`() {
+        assertEquals(LocalDate.of(2027, 2, 28), wheelDate(2027, 2, 31))
+        assertEquals(LocalDate.of(2028, 2, 29), wheelDate(2028, 2, 30))
+        assertEquals(LocalDate.of(2027, 1, 31), wheelDate(2027, 1, 31))
     }
 }

@@ -3,6 +3,7 @@ package app.pantrytracker
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -17,6 +18,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import app.pantrytracker.data.Item
 import app.pantrytracker.data.PantryDatabase
+import app.pantrytracker.ui.formatDay
+import app.pantrytracker.ui.wheelDate
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
@@ -44,7 +47,7 @@ open class AppSmokeTest {
     private fun screenshot(name: String) {
         app.waitForIdle()
         app.runOnUiThread {
-            val view = app.activity.window.decorView
+            val view = WindowInspector.getGlobalWindowViews().last() // The dialog, if one is open.
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
             val file = File("build/screenshots/$name$suffix.png").apply { parentFile!!.mkdirs() }
@@ -58,8 +61,23 @@ open class AppSmokeTest {
         app.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Full cream milk")
         app.onNodeWithText("Fridge").performScrollTo().performClick()
         app.onNodeWithText("Dairy & eggs").performScrollTo().performClick()
+        // Wheels: next year, then back again using the calendar and wheels.
+        val now = LocalDate.now()
         app.onNodeWithText("Choose a date").performScrollTo().performClick()
-        app.onNodeWithText("OK").performClick() // Defaults to today.
+        app.onNodeWithText("${now.year + 1}").performClick()
+        app.waitForIdle()
+        screenshot("wheels")
+        app.onNodeWithText("OK").performClick()
+        val nextYear = formatDay(wheelDate(now.year + 1, now.monthValue, now.dayOfMonth).toEpochDay())
+        app.onNodeWithText(nextYear).performClick()
+        app.onNodeWithContentDescription("Use calendar").performClick()
+        app.waitForIdle()
+        screenshot("calendar")
+        app.onNodeWithContentDescription("Use scroll wheels").performClick()
+        app.onNodeWithText("${now.year}").performClick()
+        app.waitForIdle()
+        app.onNodeWithText("OK").performClick()
+        app.onNodeWithText(formatDay(now.toEpochDay())).assertExists()
         screenshot("edit")
         app.onNode(hasSetTextAction() and hasText("Tags")).performScrollTo().performTextInput("Breakfast")
         app.onNodeWithText("Save").performClick()

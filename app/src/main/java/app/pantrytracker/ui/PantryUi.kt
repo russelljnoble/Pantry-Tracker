@@ -1,20 +1,14 @@
 package app.pantrytracker.ui
 
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,29 +94,3 @@ fun rememberToday(): Long {
 
 private val dateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 fun formatDay(day: Long): String = LocalDate.ofEpochDay(day).format(dateFormat)
-
-private const val DAY_MILLIS = 86_400_000L
-
-/** Material's date picker works in UTC midnights, which map directly to epoch days. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DayPickerDialog(
-    initial: Long, onDismiss: () -> Unit, onClear: (() -> Unit)? = null, onPick: (Long) -> Unit,
-) {
-    val state = rememberDatePickerState(initialSelectedDateMillis = initial * DAY_MILLIS)
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                enabled = state.selectedDateMillis != null,
-                onClick = { state.selectedDateMillis?.let { onPick(Math.floorDiv(it, DAY_MILLIS)) } },
-            ) { Text("OK") }
-        },
-        dismissButton = {
-            Row {
-                if (onClear != null) TextButton(onClick = onClear) { Text("No date") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
-    ) { DatePicker(state) }
-}
