@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+.idea/
+.kotlin/
+*.apk
+google-services.json
+node_modules/
+*-debug.log
