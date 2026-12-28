@@ -14,11 +14,12 @@ import kotlinx.coroutines.flow.StateFlow
 enum class Mode(val label: String) { SYSTEM("Same as phone"), LIGHT("Light"), DARK("Dark") }
 
 enum class FontChoice(val label: String) {
-    MODERN("Modern"), ROUNDED("Rounded"), CLASSIC("Classic"), HANDWRITTEN("Handwritten"), PHONE("Phone default")
+    CLEAN("Clean"), MODERN("Modern"), ROUNDED("Rounded"), CLASSIC("Classic"), HANDWRITTEN("Handwritten"), PHONE("Phone default")
 }
 
 /** A colour scheme, worked out from one strong colour for light mode and one soft one for dark. */
 enum class Palette(val label: String, private val strong: Long, private val soft: Long) {
+    SKY("Sky", 0xFF0062CC, 0xFF7DB5FF),
     GARDEN("Garden", 0xFF1F5B43, 0xFF93D5B0),
     OCEAN("Ocean", 0xFF1B5380, 0xFF9CCBF2),
     BERRY("Berry", 0xFF842B5C, 0xFFF3AED0),
@@ -56,9 +57,9 @@ enum class Palette(val label: String, private val strong: Long, private val soft
             primary = main, onPrimary = onMain, primaryContainer = container, onPrimaryContainer = onContainer,
             secondary = main, onSecondary = onMain, secondaryContainer = container, onSecondaryContainer = onContainer,
             tertiary = main, onTertiary = onMain, tertiaryContainer = container, onTertiaryContainer = onContainer,
-            background = tint(0.03f), onBackground = text, surface = tint(0.03f), onSurface = text,
+            background = Color.Black, onBackground = text, surface = Color.Black, onSurface = text,
             surfaceVariant = tint(0.18f), onSurfaceVariant = lerp(Color(0xFFB0B4B6), main, 0.12f),
-            surfaceContainerLowest = tint(0.09f), surfaceContainerLow = tint(0.09f), surfaceContainer = tint(0.08f),
+            surfaceContainerLowest = tint(0.09f), surfaceContainerLow = tint(0.15f), surfaceContainer = tint(0.08f),
             surfaceContainerHigh = tint(0.13f), surfaceContainerHighest = tint(0.18f),
             outline = lerp(Color(0xFF8A8E90), main, 0.12f), outlineVariant = tint(0.25f),
             error = Color(0xFFFFB4A3), errorContainer = Color(0xFF6B2213), onErrorContainer = Color(0xFFFFDAD1),
@@ -82,9 +83,9 @@ enum class WidgetColour(val label: String, val background: Color, val content: C
 /** How the app and its widget look on this phone. Not shared with the household. */
 data class Appearance(
     val mode: Mode = Mode.SYSTEM,
-    val lightPalette: Palette = Palette.GARDEN,
-    val darkPalette: Palette = Palette.GARDEN,
-    val font: FontChoice = FontChoice.MODERN,
+    val lightPalette: Palette = Palette.SKY,
+    val darkPalette: Palette = Palette.SKY,
+    val font: FontChoice = FontChoice.CLEAN,
     val collapsed: Set<Freshness> = emptySet(),
     val widgetFollowsApp: Boolean = true,
     val widgetColour: WidgetColour = WidgetColour.GREEN,

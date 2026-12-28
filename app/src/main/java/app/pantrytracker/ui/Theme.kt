@@ -36,7 +36,7 @@ import app.pantrytracker.R
 private fun family(font: Int, vararg weights: Int) = FontFamily(
     weights.map { Font(font, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) },
 )
-private val Figtree = family(R.font.figtree, 400, 500, 600)
+private val Figtree = family(R.font.figtree, 400, 500, 600, 700)
 private val Bricolage = family(R.font.bricolage, 600, 700)
 private val Nunito = family(R.font.nunito, 400, 600, 700)
 private val Lora = family(R.font.lora, 400, 600, 700)
@@ -44,6 +44,7 @@ private val Caveat = family(R.font.caveat, 700)
 
 val FontChoice.heading: FontFamily
     get() = when (this) {
+        FontChoice.CLEAN -> Figtree
         FontChoice.MODERN -> Bricolage
         FontChoice.ROUNDED -> Nunito
         FontChoice.CLASSIC -> Lora
@@ -53,7 +54,7 @@ val FontChoice.heading: FontFamily
 
 private val FontChoice.body: FontFamily
     get() = when (this) {
-        FontChoice.MODERN -> Figtree
+        FontChoice.CLEAN, FontChoice.MODERN -> Figtree
         // Handwriting is hard to read when small, so only headings use it.
         FontChoice.ROUNDED, FontChoice.HANDWRITTEN -> Nunito
         FontChoice.CLASSIC -> Lora
@@ -69,7 +70,7 @@ private fun typography(font: FontChoice) = Typography().run {
     fun TextStyle.body(weight: Int = 400) =
         copy(fontFamily = font.body, fontWeight = FontWeight(weight), letterSpacing = 0.sp)
     Typography(
-        displayLarge.heading(), displayMedium.heading(), displaySmall.heading(700),
+        displayLarge.heading(), displayMedium.heading(), displaySmall.heading(),
         headlineLarge.heading(700), headlineMedium.heading(700), headlineSmall.heading(),
         titleLarge.heading(700), titleMedium.heading(), titleSmall.body(600),
         bodyLarge.body(), bodyMedium.body(), bodySmall.body(),
@@ -106,14 +107,12 @@ fun PantryTheme(content: @Composable () -> Unit) {
 
 fun readableOn(background: Color): Color = if (background.luminance() > 0.35f) Color.Black else Color.White
 
-/** Background and text colours for an expiry label. */
+/** The colour of an expiry label on a card. */
 @Composable
-fun freshnessColours(freshness: Freshness): Pair<Color, Color> = when (freshness) {
-    Freshness.EXPIRED -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-    Freshness.SOON ->
-        if (LocalDark.current) Color(0xFF553E05) to Color(0xFFFFE0A0) else Color(0xFFFFE3A3) to Color(0xFF573D00)
-    Freshness.FRESH -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-    Freshness.UNDATED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+fun freshnessColour(freshness: Freshness): Color = when (freshness) {
+    Freshness.EXPIRED -> MaterialTheme.colorScheme.error
+    Freshness.SOON -> if (LocalDark.current) Color(0xFFFFB74D) else Color(0xFF8A4B00)
+    Freshness.FRESH, Freshness.UNDATED -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 private val emoji = mapOf(

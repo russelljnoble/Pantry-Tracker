@@ -12,31 +12,21 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -66,37 +56,21 @@ import app.pantrytracker.WidgetColour
 import app.pantrytracker.WidgetTap
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val store = AppearanceStore.get(context)
     val look by store.appearance.collectAsStateWithLifecycle()
     val title = MaterialTheme.typography.titleMedium
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Appearance") },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val card = MaterialTheme.colorScheme.surfaceContainerLowest
-            Panel(card) {
+    BigTitleScreen("Appearance", onBack = onClose) {
+        item {
+            Panel {
                 Text("Light or dark", style = title)
                 Choices(Mode.entries.map { it.label }, look.mode.label) { label ->
                     store.save(look.copy(mode = Mode.entries.first { it.label == label }))
                 }
             }
-            Panel(card) {
+            Panel {
                 Text("Light mode colours", style = title)
                 Swatches(Palette.entries, look.lightPalette, { it.label }, { it.scheme(false).primary }) {
                     store.save(look.copy(lightPalette = it))
@@ -106,18 +80,15 @@ fun AppearanceScreen(onClose: () -> Unit) {
                     store.save(look.copy(darkPalette = it))
                 }
             }
-            Panel(card) {
+            Panel {
                 Text("Font", style = title)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FontChoice.entries.forEach { font ->
-                        FilterChip(
-                            font == look.font, { store.save(look.copy(font = font)) }, shape = CircleShape,
-                            label = { Text(font.label, fontFamily = font.heading, fontSize = 17.sp) },
-                        )
+                        Pill(font.label, font == look.font, font = font.heading) { store.save(look.copy(font = font)) }
                     }
                 }
             }
-            Panel(card) {
+            Panel {
                 Text("Add food widget", style = title)
                 WidgetOptions(look, store::save)
                 val manager = AppWidgetManager.getInstance(context)
@@ -134,24 +105,12 @@ fun AppearanceScreen(onClose: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WidgetSettingsScreen(onDone: () -> Unit) {
     val store = AppearanceStore.get(LocalContext.current)
     val look by store.appearance.collectAsStateWithLifecycle()
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("Add food widget") }) },
-        bottomBar = {
-            Button(
-                onClick = onDone,
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp),
-            ) { Text("Done") }
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
-            Panel(MaterialTheme.colorScheme.surfaceContainerLowest) { WidgetOptions(look, store::save) }
-        }
+    BigTitleScreen("Add food widget", bottomBar = { BottomButtons("Done", onDone) }) {
+        item { Panel { WidgetOptions(look, store::save) } }
     }
 }
 

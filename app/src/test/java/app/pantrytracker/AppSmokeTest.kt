@@ -5,15 +5,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import app.pantrytracker.data.Item
@@ -57,27 +58,30 @@ open class AppSmokeTest {
 
     @Test fun addRemoveUndoAndSchedule() {
         waitFor("Nothing here yet")
-        app.onNodeWithText("Add by hand").performClick()
+        app.onNodeWithContentDescription("Add food").performClick()
         app.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Full cream milk")
-        app.onNodeWithText("Fridge").performScrollTo().performClick()
-        app.onNodeWithText("Dairy & eggs").performScrollTo().performClick()
-        // Wheels: next year, then back again using the calendar and wheels.
+        app.onNodeWithText("Where it lives").performScrollTo().performClick()
+        app.onNodeWithText("Fridge").performClick()
+        app.onNodeWithText("Category").performScrollTo().performClick()
+        app.onNodeWithText("Dairy & eggs").performClick()
+        // Wheels in the form, then the calendar and its own wheels, then the form's wheels again.
         val now = LocalDate.now()
+        val nextYear = formatDay(wheelDate(now.year + 1, now.monthValue, now.dayOfMonth).toEpochDay())
         app.onNodeWithText("Choose a date").performScrollTo().performClick()
-        app.onNodeWithText("${now.year + 1}").performClick()
+        app.onNodeWithText("${now.year + 1}").performScrollTo().performClick()
+        waitFor(nextYear)
+        app.onNodeWithContentDescription("Use calendar").performScrollTo().performClick()
+        screenshot("calendar")
+        app.onNodeWithContentDescription("Use scroll wheels").performClick()
+        app.onNode(hasText("${now.year}") and hasAnyAncestor(isDialog())).performClick()
         app.waitForIdle()
         screenshot("wheels")
         app.onNodeWithText("OK").performClick()
-        val nextYear = formatDay(wheelDate(now.year + 1, now.monthValue, now.dayOfMonth).toEpochDay())
-        app.onNodeWithText(nextYear).performClick()
-        app.onNodeWithContentDescription("Use calendar").performClick()
-        app.waitForIdle()
-        screenshot("calendar")
-        app.onNodeWithContentDescription("Use scroll wheels").performClick()
-        app.onNodeWithText("${now.year}").performClick()
-        app.waitForIdle()
-        app.onNodeWithText("OK").performClick()
-        app.onNodeWithText(formatDay(now.toEpochDay())).assertExists()
+        waitFor(formatDay(now.toEpochDay()))
+        app.onNodeWithText("${now.year + 1}").performScrollTo().performClick()
+        waitFor(nextYear)
+        app.onNodeWithText("${now.year}").performScrollTo().performClick()
+        waitFor(formatDay(now.toEpochDay()))
         screenshot("edit")
         app.onNode(hasSetTextAction() and hasText("Tags")).performScrollTo().performTextInput("Breakfast")
         app.onNodeWithText("Save").performClick()
@@ -86,12 +90,18 @@ open class AppSmokeTest {
         waitFor("#breakfast")
         screenshot("items")
         app.onNodeWithContentDescription("Remove Full cream milk").performClick()
+        waitFor("Delete Full cream milk?")
+        screenshot("delete")
+        app.onNodeWithText("Cancel").performClick()
+        app.onNodeWithText("Full cream milk").assertExists()
+        app.onNodeWithContentDescription("Remove Full cream milk").performClick()
+        app.onNodeWithText("Delete").performClick()
         waitFor("Nothing here yet")
         app.onNodeWithText("Undo").performClick()
         waitFor("Expires today")
 
         // Typing a repeat item suggests it from the third letter, and fills in its details.
-        app.onNodeWithText("Add by hand").performClick()
+        app.onNodeWithContentDescription("Add food").performClick()
         val name = app.onNode(hasSetTextAction() and hasText("Name"))
         name.performTextInput("mi")
         app.waitForIdle()
@@ -103,7 +113,7 @@ open class AppSmokeTest {
         app.onAllNodesWithText("Added before").assertCountEquals(0)
         app.onNode(hasSetTextAction() and hasText("breakfast")).assertExists()
         app.onNodeWithText("Choose a date").assertExists() // The old date is not reused.
-        app.onNodeWithContentDescription("Back").performClick()
+        app.onNodeWithText("Cancel").performClick()
         waitFor("Expires today")
 
         // More items, for the screenshots.
@@ -119,9 +129,12 @@ open class AppSmokeTest {
         app.onNodeWithText("Good for now").performClick()
         app.onAllNodesWithText("Diced tomatoes", substring = true).assertCountEquals(0)
         screenshot("collapsed")
+        app.onNodeWithContentDescription("Search").performClick()
         app.onNode(hasSetTextAction()).performTextInput("tomato") // Searching looks inside.
         waitFor("Diced tomatoes")
-        app.onNode(hasSetTextAction()).performTextClearance()
+        screenshot("search")
+        app.onNodeWithContentDescription("Close search").performClick()
+        app.onAllNodesWithText("Diced tomatoes", substring = true).assertCountEquals(0)
 
         app.onNodeWithContentDescription("Appearance").performClick()
         waitFor("Light mode colours")
@@ -146,7 +159,7 @@ open class AppSmokeTest {
         // The widget opens an empty form.
         app.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(app.activity, Intent(ACTION_ADD)) }
         waitFor("Add item")
-        app.onNodeWithContentDescription("Back").performClick()
+        app.onNodeWithText("Cancel").performClick()
 
         app.onNodeWithText("Clean-up").performClick()
         waitFor("To check")

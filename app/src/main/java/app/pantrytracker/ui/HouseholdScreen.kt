@@ -1,24 +1,17 @@
 package app.pantrytracker.ui
 
 import android.content.Intent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +25,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantrytracker.PantryViewModel
 import app.pantrytracker.displayCode
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HouseholdScreen(model: PantryViewModel, bottomBar: @Composable () -> Unit) {
     val code by model.householdCode.collectAsStateWithLifecycle()
@@ -41,21 +33,18 @@ fun HouseholdScreen(model: PantryViewModel, bottomBar: @Composable () -> Unit) {
     var typed by rememberSaveable { mutableStateOf("") }
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Household", style = MaterialTheme.typography.headlineMedium) }) }, bottomBar = bottomBar) { padding ->
-        Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    BigTitleScreen("Household", bottomBar = bottomBar) {
+        item {
             if (!model.householdAvailable) {
-                Text("Household sharing isn't set up in this build of the app.", Modifier.padding(20.dp))
-                return@Column
+                Text("Household sharing isn't set up in this build of the app.", Modifier.padding(horizontal = 26.dp))
+                return@item
             }
-            if (model.householdBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
-            (model.householdError ?: problem)?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
+            if (model.householdBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 26.dp))
+            (model.householdError ?: problem)?.let { Text(it, Modifier.padding(horizontal = 26.dp), color = MaterialTheme.colorScheme.error) }
 
             val current = code
             if (current == null) {
-                Panel(MaterialTheme.colorScheme.surfaceContainerLowest) {
+                Panel {
                     Text("Share one pantry with the people you live with. Everyone can add, edit and remove items.")
                     Text("Items already on this phone will be added to the household.")
                     Button(
@@ -63,7 +52,7 @@ fun HouseholdScreen(model: PantryViewModel, bottomBar: @Composable () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Create a household") }
                 }
-                Panel(MaterialTheme.colorScheme.surfaceContainerLowest) {
+                Panel {
                     Text("Or join one", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -72,10 +61,10 @@ fun HouseholdScreen(model: PantryViewModel, bottomBar: @Composable () -> Unit) {
                             capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false,
                         ),
                     )
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = { model.joinHousehold(typed) },
                         enabled = typed.isNotBlank() && !model.householdBusy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(), colors = quietButton(),
                     ) { Text("Join") }
                 }
             } else {
@@ -92,9 +81,9 @@ fun HouseholdScreen(model: PantryViewModel, bottomBar: @Composable () -> Unit) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Share code") }
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = { confirmLeave = true }, enabled = !model.householdBusy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(), colors = quietButton(),
                     ) { Text("Leave household") }
                 }
             }

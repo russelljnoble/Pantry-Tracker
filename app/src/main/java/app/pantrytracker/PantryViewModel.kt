@@ -87,8 +87,9 @@ class PantryViewModel(app: Application) : AndroidViewModel(app) {
         draft = item
     }
 
-    fun addFromBarcode(barcode: String) {
-        edit(Item(barcode = barcode))
+    /** Looks up [barcode] and fills the gaps in [form]. */
+    fun addFromBarcode(barcode: String, form: Item = Item()) {
+        edit(form.copy(barcode = barcode))
         lookingUp = true
         lookup = viewModelScope.launch {
             try {

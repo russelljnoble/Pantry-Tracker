@@ -1,64 +1,68 @@
 package app.pantrytracker.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,10 +83,11 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemsScreen(
-    model: PantryViewModel, openForm: () -> Unit, openAppearance: () -> Unit, bottomBar: @Composable () -> Unit,
+    model: PantryViewModel, openForm: () -> Unit, openAppearance: () -> Unit,
+    /** Given the location being filtered by, if any. */
+    bottomBar: @Composable (String?) -> Unit,
 ) {
     val loaded by model.items.collectAsStateWithLifecycle()
     val today = rememberToday()
@@ -92,6 +97,7 @@ fun ItemsScreen(
     val store = AppearanceStore.get(context)
     val look by store.appearance.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var location by rememberSaveable { mutableStateOf<String?>(null) }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
@@ -110,23 +116,10 @@ fun ItemsScreen(
                 .any { it.contains(search.trim(), ignoreCase = true) })
     }
 
-    fun scan() {
-        val options = GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(
-                Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E,
-            )
-            .enableAutoZoom()
-            .build()
-        GmsBarcodeScanning.getClient(context, options).startScan()
-            .addOnSuccessListener { result ->
-                result.rawValue?.let { model.addFromBarcode(it); openForm() }
-            }
-            .addOnFailureListener {
-                scope.launch {
-                    snackbar.showSnackbar("The scanner isn't ready. Check your connection and try again, or add by hand.")
-                }
-            }
-    }
+    val scan = rememberScanner(snackbar) { model.addFromBarcode(it); openForm() }
+    val remove = rememberRemover(model, scope, snackbar)
+    fun stopSearching() { search = ""; searching = false }
+    BackHandler(searching) { stopSearching() }
 
     LaunchedEffect(model.widgetTap) {
         if (model.widgetTap == WidgetTap.SCAN) {
@@ -135,87 +128,99 @@ fun ItemsScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text("Pantry Tracker", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                actions = {
-                    IconButton(onClick = openAppearance) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Appearance")
-                    }
-                },
-            )
+    val groups = shown.groupBy { freshness(it.expiryDay, today, model.settings.soonDays) }.toList()
+    // A search looks inside collapsed groups too.
+    fun isOpen(group: Freshness) = search.isNotBlank() || group !in look.collapsed
+
+    BigTitleScreen(
+        "Pantry Tracker", if (items.isEmpty()) null else summary(items, today, model.settings.soonDays),
+        actions = {
+            IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, contentDescription = "Search") }
+            IconButton(onClick = scan) { Icon(painterResource(R.drawable.ic_scan), contentDescription = "Scan a barcode") }
+            IconButton(onClick = openAppearance) { Icon(Icons.Filled.Settings, contentDescription = "Appearance") }
         },
-        bottomBar = bottomBar,
-        snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ExtendedFloatingActionButton(
-                    onClick = { model.edit(Item(location = location ?: LOCATIONS.first())); openForm() },
-                ) { Text("Add by hand") }
-                ExtendedFloatingActionButton(
-                    onClick = ::scan,
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("Scan") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                )
-            }
-        },
-    ) { padding ->
-        // Bottom space keeps the Scan button and Add buttons off the last card.
-        LazyColumn(
-            Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                TextField(
-                    value = search, onValueChange = { search = it }, singleLine = true,
-                    placeholder = { Text("Search name, brand or tag") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    shape = CircleShape,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-            }
-            item {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LOCATIONS.forEach { Filter(it, it == location) { location = it.takeIf { it != location } } }
-                    if (categories.size > 1) categories.forEach {
-                        Filter("${categoryEmoji(it)} $it", it == activeCategory) { category = it.takeIf { it != activeCategory } }
-                    }
-                    tags.forEach { Filter("#$it", it == activeTag) { tag = it.takeIf { it != activeTag } } }
+        toolbar = if (!searching) null else ({ SearchField(search, { search = it }, onClose = ::stopSearching) }),
+        bottomBar = { bottomBar(location) },
+        snackbar = snackbar,
+    ) {
+        item(key = "filters") {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LOCATIONS.forEach { Filter(it, it == location) { location = it.takeIf { it != location } } }
+                if (categories.size > 1) categories.forEach {
+                    Filter("${categoryEmoji(it)} $it", it == activeCategory) { category = it.takeIf { it != activeCategory } }
                 }
-            }
-            if (loaded != null && shown.isEmpty()) item { EmptyPantry(filtered = items.isNotEmpty()) }
-            shown.groupBy { freshness(it.expiryDay, today, model.settings.soonDays) }.forEach { (group, members) ->
-                // A search looks inside collapsed groups too.
-                val open = search.isNotBlank() || group !in look.collapsed
-                item(key = group) {
-                    SectionTitle(groupTitle(group), members.size, open) {
-                        store.save(look.copy(collapsed = if (open) look.collapsed + group else look.collapsed - group))
-                    }
-                }
-                if (open) items(members, key = { it.id }) { item ->
-                    ItemCard(
-                        item, today, model.settings.soonDays,
-                        onClick = { model.edit(item); openForm() },
-                        onRemove = { removeWithUndo(model, item, scope, snackbar) },
-                    )
-                }
+                tags.forEach { Filter("#$it", it == activeTag) { tag = it.takeIf { it != activeTag } } }
             }
         }
+        if (loaded != null && shown.isEmpty()) item { EmptyPantry(filtered = items.isNotEmpty()) }
+        groups.forEachIndexed { index, (group, members) ->
+            val open = isOpen(group)
+            val toggle = {
+                store.save(look.copy(collapsed = if (open) look.collapsed + group else look.collapsed - group))
+            }
+            item(key = group) {
+                if (open) SectionTitle(groupTitle(group), members.size, toggle)
+                // Collapsed groups next to each other share one card.
+                else CollapsedGroup(
+                    groupTitle(group), members.size,
+                    first = index == 0 || isOpen(groups[index - 1].first),
+                    last = index == groups.lastIndex || isOpen(groups[index + 1].first), toggle,
+                )
+            }
+            if (open) itemRows(members, today, model.settings.soonDays, { model.edit(it); openForm() }, remove)
+        }
+    }
+}
+
+/** For example "1 expired, 2 to use soon". */
+fun summary(items: List<Item>, today: Long, soonDays: Int): String {
+    val counts = items.groupingBy { freshness(it.expiryDay, today, soonDays) }.eachCount()
+    return listOfNotNull(
+        counts[Freshness.EXPIRED]?.let { "$it expired" }, counts[Freshness.SOON]?.let { "$it to use soon" },
+    ).joinToString().ifEmpty { "Nothing to use up soon" }
+}
+
+@Composable
+private fun SearchField(text: String, onChange: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    TextField(
+        text, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp).focusRequester(focus), singleLine = true,
+        placeholder = { Text("Search name, brand or tag") },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close search") } },
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+/** Returns a function that opens the barcode scanner. */
+@Composable
+fun rememberScanner(snackbar: SnackbarHostState, onScanned: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val currentOnScanned by rememberUpdatedState(onScanned)
+    return {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E,
+            )
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(context, options).startScan()
+            .addOnSuccessListener { result -> result.rawValue?.let { currentOnScanned(it) } }
+            .addOnFailureListener {
+                scope.launch {
+                    snackbar.showSnackbar("The scanner isn't ready. Check your connection and try again, or add by hand.")
+                }
+            }
     }
 }
 
@@ -226,24 +231,39 @@ private fun groupTitle(group: Freshness) = when (group) {
     Freshness.UNDATED -> "No expiry date"
 }
 
+/** The small heading above an open group's card. */
 @Composable
-fun SectionTitle(title: String, count: Int, open: Boolean = true, onToggle: (() -> Unit)? = null) {
-    val toggle = if (onToggle == null) Modifier else Modifier
-        .clickable(onClickLabel = if (open) "collapse" else "expand", onClick = onToggle)
-        .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+fun SectionTitle(title: String, count: Int, onCollapse: (() -> Unit)? = null) {
+    val toggle = if (onCollapse == null) Modifier else Modifier
+        .clickable(onClickLabel = "collapse", onClick = onCollapse).semantics { stateDescription = "Expanded" }
+    val colour = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().then(toggle).heightIn(min = 48.dp).padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().then(toggle).heightIn(min = 48.dp).padding(start = 26.dp, end = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(
-            "$count", Modifier.weight(1f),
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (onToggle != null) Icon(
-            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text(title, style = MaterialTheme.typography.titleSmall, color = colour)
+        Text("$count", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colour)
+        if (onCollapse != null) Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = colour)
+    }
+}
+
+@Composable
+private fun CollapsedGroup(title: String, count: Int, first: Boolean, last: Boolean, onExpand: () -> Unit) {
+    Surface(
+        onClick = onExpand, shape = cardShape(first, last), color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth().padding(start = gutter, end = gutter, top = if (first) 12.dp else 0.dp)
+            .semantics { stateDescription = "Collapsed" },
+    ) {
+        Column(Modifier.padding(horizontal = 18.dp)) {
+            if (!first) Line()
+            CardRow(title) {
+                Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    Icons.Filled.KeyboardArrowDown, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -262,7 +282,7 @@ private fun EmptyPantry(filtered: Boolean) {
             style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
         )
         Text(
-            if (filtered) "Try another search or turn off a filter." else "Scan a barcode to add your first item.",
+            if (filtered) "Try another search or turn off a filter." else "Tap + to add your first item, or scan its barcode.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
     }
@@ -281,53 +301,83 @@ fun removeWithUndo(
     }
 }
 
+/** Returns a function that asks before removing an item. */
 @Composable
-private fun Filter(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(selected, onClick, label = { Text(label) }, shape = CircleShape)
+fun rememberRemover(model: PantryViewModel, scope: CoroutineScope, snackbar: SnackbarHostState): (Item) -> Unit {
+    var asking by remember { mutableStateOf<Item?>(null) }
+    val household by model.householdCode.collectAsStateWithLifecycle()
+    asking?.let { item ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("Delete ${item.name}?") },
+            text = {
+                Text(
+                    if (household != null) "This removes it for everyone in your household."
+                    else "This removes it from your pantry.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { asking = null; removeWithUndo(model, item, scope, snackbar) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
+        )
+    }
+    return { asking = it }
 }
 
 @Composable
-fun ItemCard(item: Item, today: Long, soonDays: Int, onClick: () -> Unit, onRemove: () -> Unit) {
-    val (labelColour, labelText) = freshnessColours(freshness(item.expiryDay, today, soonDays))
+private fun Filter(label: String, selected: Boolean, onClick: () -> Unit) =
+    Pill(label, selected, MaterialTheme.colorScheme.surfaceContainerLowest, onClick = onClick)
+
+/** The items as rows of one card. */
+fun LazyListScope.itemRows(
+    items: List<Item>, today: Long, soonDays: Int, onClick: (Item) -> Unit, onRemove: (Item) -> Unit,
+) = itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+    ItemRow(item, today, soonDays, index == 0, index == items.lastIndex, { onClick(item) }, { onRemove(item) })
+}
+
+@Composable
+private fun ItemRow(
+    item: Item, today: Long, soonDays: Int, first: Boolean, last: Boolean, onClick: () -> Unit, onRemove: () -> Unit,
+) {
     Surface(
-        onClick = onClick, shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        onClick = onClick, shape = cardShape(first, last), color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
     ) {
-        Row(
-            Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            CategoryTile(item.category)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    if (item.quantity > 1) "${item.name} × ${item.quantity}" else item.name,
-                    style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(color = labelColour, contentColor = labelText, shape = CircleShape) {
-                        Text(
-                            expiryText(item.expiryDay, today), Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
+        Column {
+            if (!first) Box(Modifier.padding(start = 76.dp, end = 18.dp)) { Line() }
+            Row(
+                Modifier.heightIn(min = 76.dp).padding(start = 18.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                CategoryTile(item.category, 44.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        item.location, style = MaterialTheme.typography.bodyMedium,
+                        if (item.quantity > 1) "${item.name} × ${item.quantity}" else item.name,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    val expiry = freshnessColour(freshness(item.expiryDay, today, soonDays))
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(expiry, fontWeight = FontWeight.SemiBold)) { append(expiryText(item.expiryDay, today)) }
+                            append(", ${item.location.lowercase()}")
+                        },
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (item.tags.isNotEmpty()) Text(
+                        item.tagList.joinToString("  ") { "#$it" }, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (item.tags.isNotEmpty()) Text(
-                    item.tagList.joinToString("  ") { "#$it" }, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onRemove) {
-                Icon(
-                    Icons.Outlined.Delete, contentDescription = "Remove ${item.name}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        Icons.Outlined.Delete, contentDescription = "Remove ${item.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -336,7 +386,7 @@ fun ItemCard(item: Item, today: Long, soonDays: Int, onClick: () -> Unit, onRemo
 @Composable
 fun CategoryTile(category: String, size: Dp = 48.dp) {
     Box(
-        Modifier.size(size).background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
+        Modifier.size(size).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(16.dp))
             .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) { Text(categoryEmoji(category), fontSize = (size.value * 0.5f).sp) }

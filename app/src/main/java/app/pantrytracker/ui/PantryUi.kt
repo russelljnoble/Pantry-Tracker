@@ -1,14 +1,5 @@
 package app.pantrytracker.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,10 +38,17 @@ fun PantryUi(model: PantryViewModel) {
                 null -> Unit
             }
         }
+        val add = { location: String? ->
+            model.edit(if (location == null) Item() else Item(location = location))
+            openForm()
+        }
+        val openAppearance = { nav.navigate("appearance") { launchSingleTop = true } }
         NavHost(nav, startDestination = "items") {
-            composable("items") { ItemsScreen(model, openForm, openAppearance = { nav.navigate("appearance") { launchSingleTop = true } }) { BottomBar(nav, "items") } }
-            composable("cleanup") { CleanupScreen(model, openForm) { BottomBar(nav, "cleanup") } }
-            composable("household") { HouseholdScreen(model) { BottomBar(nav, "household") } }
+            composable("items") {
+                ItemsScreen(model, openForm, openAppearance) { location -> BottomBar(nav, "items") { add(location) } }
+            }
+            composable("cleanup") { CleanupScreen(model, openForm) { BottomBar(nav, "cleanup") { add(null) } } }
+            composable("household") { HouseholdScreen(model) { BottomBar(nav, "household") { add(null) } } }
             composable("appearance") { AppearanceScreen(onClose = { nav.popBackStack("appearance", inclusive = true) }) }
             composable("edit") { EditScreen(model, onClose = { nav.popBackStack("edit", inclusive = true) }) }
         }
@@ -58,28 +56,17 @@ fun PantryUi(model: PantryViewModel) {
 }
 
 @Composable
-private fun BottomBar(nav: NavHostController, current: String) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        listOf(
-            Triple("items", "Items", Icons.Filled.Home),
-            Triple("cleanup", "Clean-up", Icons.Filled.DateRange),
-            Triple("household", "Household", Icons.Filled.Person),
-        ).forEach { (route, label, icon) ->
-            NavigationBarItem(
-                selected = route == current,
-                onClick = {
-                    nav.navigate(route) {
-                        popUpTo("items") { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-                icon = { Icon(icon, contentDescription = null) },
-                label = { Text(label) },
-            )
+private fun BottomBar(nav: NavHostController, current: String, onAdd: () -> Unit) = FloatingBar(
+    current,
+    onTab = { route ->
+        nav.navigate(route) {
+            popUpTo("items") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
         }
-    }
-}
+    },
+    onAdd = onAdd,
+)
 
 /** Today's date, refreshed when the app returns to the foreground. */
 @Composable

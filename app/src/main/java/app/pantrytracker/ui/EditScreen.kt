@@ -2,54 +2,59 @@ package app.pantrytracker.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantrytracker.PantryViewModel
+import app.pantrytracker.R
 import app.pantrytracker.data.CATEGORIES
 import app.pantrytracker.data.LOCATIONS
 import app.pantrytracker.data.Remembered
 import app.pantrytracker.data.remembered
 import app.pantrytracker.data.suggestions
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditScreen(model: PantryViewModel, onClose: () -> Unit) {
     val draft = model.draft
@@ -58,112 +63,176 @@ fun EditScreen(model: PantryViewModel, onClose: () -> Unit) {
     val focus = LocalFocusManager.current
     val sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(if (draft.id == 0L) "Add item" else "Edit item") },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
+    val snackbar = remember { SnackbarHostState() }
+    val scan = rememberScanner(snackbar) { model.addFromBarcode(it, model.draft) }
+    val today = rememberToday()
+
+    BigTitleScreen(
+        if (draft.id == 0L) "Add item" else "Edit item",
+        bottomBar = {
+            BottomButtons(
+                "Save", { model.saveDraft(); onClose() }, enabled = draft.name.isNotBlank(), onCancel = onClose,
             )
         },
-        bottomBar = {
-            Button(
-                enabled = draft.name.isNotBlank(),
-                onClick = { model.saveDraft(); onClose() },
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp),
-            ) { Text("Save") }
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (model.lookingUp) {
+        snackbar = snackbar,
+    ) {
+        // One list entry, so that fields keep their state while scrolled out of sight.
+        item {
+            if (model.lookingUp) Column(
+                Modifier.padding(horizontal = 26.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text("Looking up ${draft.barcode}…")
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            model.lookupMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-            OutlinedTextField(
-                draft.name, { model.draft = model.draft.copy(name = it) }, Modifier.fillMaxWidth(),
-                label = { Text("Name") }, singleLine = true, keyboardOptions = sentences,
-            )
-            // Only for new items: an existing one already has its details.
-            val matches = if (draft.id != 0L) emptyList() else suggestions(draft.name, known).filter {
-                it != draft.remembered()
-            }
-            if (matches.isNotEmpty()) Suggestions(matches) { model.fillFrom(it); focus.clearFocus() }
-            OutlinedTextField(
-                draft.brand, { model.draft = model.draft.copy(brand = it) }, Modifier.fillMaxWidth(),
-                label = { Text("Brand (optional)") }, singleLine = true, keyboardOptions = sentences,
-            )
-
-            Text("Expiry date", style = MaterialTheme.typography.titleSmall)
-            OutlinedButton(onClick = { pickingDate = true }, Modifier.fillMaxWidth()) {
-                Text(draft.expiryDay?.let(::formatDay) ?: "Choose a date")
+            model.lookupMessage?.let {
+                Text(it, Modifier.padding(horizontal = 26.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
             }
 
-            Text("Where is it?", style = MaterialTheme.typography.titleSmall)
-            Choices(LOCATIONS, draft.location) { model.draft = model.draft.copy(location = it) }
-
-            Text("Category", style = MaterialTheme.typography.titleSmall)
-            Choices(CATEGORIES, draft.category, emoji = true) { model.draft = model.draft.copy(category = it) }
-
-            OutlinedTextField(
-                draft.tags, { model.draft = model.draft.copy(tags = it) }, Modifier.fillMaxWidth(),
-                label = { Text("Tags") }, singleLine = true,
-                supportingText = { Text("Separate with commas, e.g. lunchbox, gluten free") },
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Quantity", style = MaterialTheme.typography.titleSmall)
-                OutlinedButton(
-                    enabled = draft.quantity > 1,
-                    onClick = { model.draft = model.draft.copy(quantity = model.draft.quantity - 1) },
-                ) { Text("−") }
-                Text("${draft.quantity}")
-                OutlinedButton(
-                    onClick = { model.draft = model.draft.copy(quantity = model.draft.quantity + 1) },
-                ) { Text("+") }
+            FieldCard {
+                TextField(
+                    draft.name, { model.draft = model.draft.copy(name = it) }, Modifier.fillMaxWidth(),
+                    label = { Text("Name") }, singleLine = true, keyboardOptions = sentences, colors = plainField(),
+                    trailingIcon = if (draft.id != 0L) null else ({
+                        IconButton(onClick = scan) {
+                            Icon(
+                                painterResource(R.drawable.ic_scan), contentDescription = "Scan a barcode",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }),
+                )
+                // Only for new items: an existing one already has its details.
+                val matches = if (draft.id != 0L) emptyList() else suggestions(draft.name, known).filter {
+                    it != draft.remembered()
+                }
+                if (matches.isNotEmpty()) Suggestions(matches) { model.fillFrom(it); focus.clearFocus() }
+                Inset { Line() }
+                TextField(
+                    draft.brand, { model.draft = model.draft.copy(brand = it) }, Modifier.fillMaxWidth(),
+                    label = { Text("Brand (optional)") }, singleLine = true, keyboardOptions = sentences, colors = plainField(),
+                )
             }
 
-            OutlinedTextField(
-                draft.notes, { model.draft = model.draft.copy(notes = it) }, Modifier.fillMaxWidth(),
-                label = { Text("Notes (optional)") }, keyboardOptions = sentences,
-            )
+            ExpiryCard(draft.expiryDay, today, openCalendar = { pickingDate = true }) {
+                model.draft = model.draft.copy(expiryDay = it)
+            }
+
+            Panel(spacing = 0) {
+                MenuRow("Where it lives", LOCATIONS, draft.location) { model.draft = model.draft.copy(location = it) }
+                Line()
+                MenuRow("Category", CATEGORIES, draft.category, emoji = true) { model.draft = model.draft.copy(category = it) }
+                Line()
+                CardRow("Quantity") {
+                    IconButton(
+                        enabled = draft.quantity > 1,
+                        onClick = { model.draft = model.draft.copy(quantity = model.draft.quantity - 1) },
+                    ) { Text("−", Modifier.semantics { contentDescription = "One fewer" }, style = MaterialTheme.typography.headlineSmall) }
+                    Text("${draft.quantity}", style = MaterialTheme.typography.titleMedium)
+                    IconButton(
+                        onClick = { model.draft = model.draft.copy(quantity = model.draft.quantity + 1) },
+                    ) { Text("+", Modifier.semantics { contentDescription = "One more" }, style = MaterialTheme.typography.headlineSmall) }
+                }
+            }
+
+            FieldCard {
+                TextField(
+                    draft.tags, { model.draft = model.draft.copy(tags = it) }, Modifier.fillMaxWidth(),
+                    label = { Text("Tags") }, singleLine = true, colors = plainField(),
+                    supportingText = { Text("Separate with commas, e.g. lunchbox, gluten free") },
+                )
+                Inset { Line() }
+                TextField(
+                    draft.notes, { model.draft = model.draft.copy(notes = it) }, Modifier.fillMaxWidth(),
+                    label = { Text("Notes (optional)") }, keyboardOptions = sentences, colors = plainField(),
+                )
+            }
         }
     }
 
     if (pickingDate) {
         DayPickerDialog(
-            initial = draft.expiryDay ?: rememberToday(),
+            initial = draft.expiryDay ?: today,
             onDismiss = { pickingDate = false },
             onClear = { model.draft = model.draft.copy(expiryDay = null); pickingDate = false },
+            startWithCalendar = true,
             onPick = { model.draft = model.draft.copy(expiryDay = it); pickingDate = false },
         )
     }
 }
 
+@Composable
+private fun Inset(content: @Composable () -> Unit) = Box(Modifier.padding(horizontal = 16.dp)) { content() }
+
+/** A card for text fields, which bring their own padding. */
+@Composable
+private fun FieldCard(content: @Composable ColumnScope.() -> Unit) = Surface(
+    Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 6.dp),
+    shape = cardShape(first = true, last = true), color = MaterialTheme.colorScheme.surfaceContainerLowest,
+) { Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), content = content) }
+
+/** The date, with wheels that open under it when tapped. */
+@Composable
+private fun ExpiryCard(day: Long?, today: Long, openCalendar: () -> Unit, onChange: (Long?) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    // What the wheels last reported. A different date came from the calendar, so they start again from it.
+    var fromWheels by remember { mutableStateOf(day) }
+    var wheelsVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(day) {
+        if (day != fromWheels) { fromWheels = day; wheelsVersion++ }
+    }
+    Panel(spacing = 0) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).clickable(onClickLabel = if (open) "close" else "change") {
+                    if (!open && day == null) { fromWheels = today; onChange(today) }
+                    open = !open
+                }.padding(vertical = 8.dp),
+            ) {
+                Text(
+                    "Expiry date", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    day?.let(::formatDay) ?: "Choose a date", style = MaterialTheme.typography.titleMedium,
+                    color = if (day == null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                )
+            }
+            if (day != null) TextButton(onClick = { open = false; onChange(null) }) { Text("No date") }
+            IconButton(onClick = openCalendar) {
+                Icon(Icons.Filled.DateRange, contentDescription = "Use calendar", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+        if (open && day != null) {
+            // Without this, a wheel that reaches its end would start scrolling the form.
+            val keepScroll = remember {
+                object : NestedScrollConnection {
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = available
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+                }
+            }
+            key(wheelsVersion) {
+                Box(Modifier.nestedScroll(keepScroll)) { DateWheels(day) { fromWheels = it; onChange(it) } }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Choices(options: List<String>, selected: String, emoji: Boolean = false, onSelect: (String) -> Unit) {
+fun Choices(options: List<String>, selected: String, onSelect: (String) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
-            FilterChip(
-                option == selected, { onSelect(option) }, label = { Text(option) }, shape = CircleShape,
-                leadingIcon = if (emoji) ({ Text(categoryEmoji(option), Modifier.clearAndSetSemantics { }) }) else null,
-            )
+            Pill(option, option == selected) { onSelect(option) }
         }
     }
 }
 
 @Composable
 private fun Suggestions(matches: List<Remembered>, onPick: (Remembered) -> Unit) {
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+    Surface(
+        Modifier.padding(horizontal = 8.dp, vertical = 4.dp), shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
         Column {
             Text(
                 "Added before", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),

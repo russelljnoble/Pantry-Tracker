@@ -63,10 +63,10 @@ private const val DAY_MILLIS = 86_400_000L
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DayPickerDialog(
-    initial: Long, onDismiss: () -> Unit, onClear: (() -> Unit)? = null, onPick: (Long) -> Unit,
+    initial: Long, onDismiss: () -> Unit, onClear: (() -> Unit)? = null, startWithCalendar: Boolean = false, onPick: (Long) -> Unit,
 ) {
     var day by rememberSaveable { mutableLongStateOf(initial) }
-    var calendar by rememberSaveable { mutableStateOf(false) }
+    var calendar by rememberSaveable { mutableStateOf(startWithCalendar) }
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { onPick(day) }) { Text("OK") } },
@@ -113,7 +113,7 @@ fun wheelDate(year: Int, month: Int, day: Int): LocalDate =
 private val rowHeight = 44.dp
 
 @Composable
-private fun DateWheels(initial: Long, onChange: (Long) -> Unit) {
+fun DateWheels(initial: Long, onChange: (Long) -> Unit) {
     val start = remember { LocalDate.ofEpochDay(initial) }
     val years = remember {
         val now = LocalDate.now().year
