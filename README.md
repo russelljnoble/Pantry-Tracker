@@ -10,6 +10,7 @@ An Android app for logging what is in your pantry, fridge and freezer.
 - Record expiry date, location, category, tags, quantity and notes
 - Search and filter; the items expiring first are at the top
 - Schedule repeating clean-ups, with a list of what has expired or is about to
+- Read printed expiry dates with the camera, on the phone itself (trial)
 - Choose colours for light and dark mode, and a font
 - Samsung One UI inspired layout, with collapsible groups and a check before deleting
 - "Add food" home screen widget with its own colour, opacity and corner options

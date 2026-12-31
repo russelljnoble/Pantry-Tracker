@@ -56,7 +56,7 @@ import app.pantrytracker.data.remembered
 import app.pantrytracker.data.suggestions
 
 @Composable
-fun EditScreen(model: PantryViewModel, onClose: () -> Unit) {
+fun EditScreen(model: PantryViewModel, openDateCamera: () -> Unit, onClose: () -> Unit) {
     val draft = model.draft
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     val known by model.remembered.collectAsStateWithLifecycle()
@@ -113,7 +113,7 @@ fun EditScreen(model: PantryViewModel, onClose: () -> Unit) {
                 )
             }
 
-            ExpiryCard(draft.expiryDay, today, openCalendar = { pickingDate = true }) {
+            ExpiryCard(draft.expiryDay, today, openDateCamera, openCalendar = { pickingDate = true }) {
                 model.draft = model.draft.copy(expiryDay = it)
             }
 
@@ -172,7 +172,9 @@ private fun FieldCard(content: @Composable ColumnScope.() -> Unit) = Surface(
 
 /** The date, with wheels that open under it when tapped. */
 @Composable
-private fun ExpiryCard(day: Long?, today: Long, openCalendar: () -> Unit, onChange: (Long?) -> Unit) {
+private fun ExpiryCard(
+    day: Long?, today: Long, openCamera: () -> Unit, openCalendar: () -> Unit, onChange: (Long?) -> Unit,
+) {
     var open by rememberSaveable { mutableStateOf(false) }
     // What the wheels last reported. A different date came from the calendar, so they start again from it.
     var fromWheels by remember { mutableStateOf(day) }
@@ -198,6 +200,12 @@ private fun ExpiryCard(day: Long?, today: Long, openCalendar: () -> Unit, onChan
                 )
             }
             if (day != null) TextButton(onClick = { open = false; onChange(null) }) { Text("No date") }
+            IconButton(onClick = openCamera) {
+                Icon(
+                    painterResource(R.drawable.ic_camera), contentDescription = "Read date with camera",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             IconButton(onClick = openCalendar) {
                 Icon(Icons.Filled.DateRange, contentDescription = "Use calendar", tint = MaterialTheme.colorScheme.primary)
             }

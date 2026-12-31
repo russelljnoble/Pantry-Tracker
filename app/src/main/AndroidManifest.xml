@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only for reading printed expiry dates. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:name=".PantryApp"
@@ -13,10 +16,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PantryTracker">
 
-        <!-- Fetch the Google barcode scanner when the app is installed. -->
+        <!-- Fetch the Google barcode scanner and text reader when the app is installed. -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="barcode_ui" />
+            android:value="barcode_ui,ocr" />
 
         <activity
             android:name=".MainActivity"

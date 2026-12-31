@@ -27,7 +27,7 @@ fun PantryUi(model: PantryViewModel) {
             when (model.widgetTap) {
                 // Leaves a form that is already open alone, so nothing typed is lost.
                 WidgetTap.TYPE -> {
-                    if (nav.currentDestination?.route != "edit") {
+                    if (nav.currentDestination?.route !in setOf("edit", "date")) {
                         model.edit(Item())
                         openForm()
                     }
@@ -50,7 +50,16 @@ fun PantryUi(model: PantryViewModel) {
             composable("cleanup") { CleanupScreen(model, openForm) { BottomBar(nav, "cleanup") { add(null) } } }
             composable("household") { HouseholdScreen(model) { BottomBar(nav, "household") { add(null) } } }
             composable("appearance") { AppearanceScreen(onClose = { nav.popBackStack("appearance", inclusive = true) }) }
-            composable("edit") { EditScreen(model, onClose = { nav.popBackStack("edit", inclusive = true) }) }
+            composable("edit") {
+                EditScreen(
+                    model, openDateCamera = { nav.navigate("date") { launchSingleTop = true } },
+                    onClose = { nav.popBackStack("edit", inclusive = true) },
+                )
+            }
+            composable("date") {
+                val close = { nav.popBackStack("date", inclusive = true) }
+                DateCameraScreen(onClose = { close() }) { model.draft = model.draft.copy(expiryDay = it); close() }
+            }
         }
     }
 }

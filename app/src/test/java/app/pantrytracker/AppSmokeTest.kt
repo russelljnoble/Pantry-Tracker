@@ -3,6 +3,10 @@ package app.pantrytracker
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import app.pantrytracker.ui.DateFound
+import app.pantrytracker.ui.PantryTheme
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -83,6 +87,12 @@ open class AppSmokeTest {
         app.onNodeWithText("${now.year}").performScrollTo().performClick()
         waitFor(formatDay(now.toEpochDay()))
         screenshot("edit")
+        // Without permission, the date camera explains itself, and closing it returns to the form.
+        app.onNodeWithContentDescription("Read date with camera").performScrollTo().performClick()
+        waitFor("Allow camera")
+        screenshot("date-permission")
+        app.onNodeWithContentDescription("Back").performClick()
+        waitFor("Full cream milk")
         app.onNode(hasSetTextAction() and hasText("Tags")).performScrollTo().performTextInput("Breakfast")
         app.onNodeWithText("Save").performClick()
 
@@ -174,6 +184,20 @@ open class AppSmokeTest {
         app.onNodeWithText("Household").performClick()
         waitFor(if (File("google-services.json").exists()) "Create a household" else "isn't set up in this build")
         screenshot("household")
+
+        var used = 0
+        app.runOnUiThread {
+            app.activity.setContent {
+                PantryTheme {
+                    Column { DateFound(DateReading(today + 14, "JAN 2027", "Only a month was printed, so this is its last day."), today, { used++ }, {}) }
+                }
+            }
+        }
+        waitFor("Expires in 14 days")
+        assertEquals(0, used) // Reading a date is not enough: it has to be accepted.
+        screenshot("date-found")
+        app.onNodeWithText("Use this date").performClick()
+        assertEquals(1, used)
     }
 }
 

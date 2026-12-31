@@ -17,8 +17,8 @@ android {
         applicationId = "app.pantrytracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.5"
+        versionCode = 8
+        versionName = "1.6"
     }
 
     // A shared debug key, so an APK built on any machine installs over the
@@ -73,6 +73,10 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.2")
     implementation("androidx.work:work-runtime:2.10.5")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    implementation("androidx.camera:camera-camera2:1.5.1")
+    implementation("androidx.camera:camera-view:1.5.1")
+    compileOnly("com.google.guava:guava:32.1.3-android") // For CameraX's futures; Firestore already ships it.
 
     implementation(platform("com.google.firebase:firebase-bom:34.4.0"))
     implementation("com.google.firebase:firebase-auth")
