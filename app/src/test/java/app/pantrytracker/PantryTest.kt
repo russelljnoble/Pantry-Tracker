@@ -1,6 +1,7 @@
 package app.pantrytracker
 
 import app.pantrytracker.data.Item
+import app.pantrytracker.data.Outcome
 import app.pantrytracker.data.ProductLookup
 import app.pantrytracker.data.parseTags
 import app.pantrytracker.data.remembered
@@ -91,6 +92,21 @@ class PantryTest {
         )
         assertEquals(item, itemFromRemote("x", item.toRemote()))
         assertEquals(1, itemFromRemote("x", emptyMap()).quantity)
+    }
+
+    @Test fun `history adds up by month and by item`() {
+        fun day(month: Int, day: Int) = LocalDate.of(2027, month, day).toEpochDay()
+        val outcomes = listOf(
+            Outcome("Eggs", "Dairy & eggs", true, 5, day(1, 31)), Outcome("eggs ", "Dairy & eggs", false, 1, day(1, 2)),
+            Outcome("Eggs", "Dairy & eggs", false, 2, day(2, 1)), Outcome("Lettuce", "Fruit & veg", false, 1, day(2, 3)),
+        )
+        val (february, january) = monthTotals(outcomes)
+        assertEquals(listOf(0, 3, 0), listOf(february.used, february.discarded, february.percentUsed))
+        assertEquals(listOf(5, 1, 83), listOf(january.used, january.discarded, january.percentUsed))
+        assertEquals(listOf("Eggs" to 3, "Lettuce" to 1), mostDiscarded(outcomes).map { it.name to it.quantity })
+        assertEquals(LocalDate.of(2026, 8, 1).toEpochDay(), historyStart(LocalDate.of(2027, 1, 31)))
+        val entry = outcomes[0].copy(shared = true)
+        assertEquals(entry, outcomeFromRemote(entry.id, entry.toRemote(), shared = true))
     }
 
     @Test fun `suggestions start at three letters and match word starts`() {

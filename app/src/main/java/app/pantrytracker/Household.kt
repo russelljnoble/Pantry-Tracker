@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
 import app.pantrytracker.data.Item
+import app.pantrytracker.data.Outcome
 import app.pantrytracker.data.PantryDatabase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
@@ -12,11 +13,13 @@ import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import java.security.SecureRandom
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,8 +27,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -69,6 +74,19 @@ fun itemFromRemote(id: String, data: Map<String, Any?>): Item {
     )
 }
 
+fun Outcome.toRemote(): Map<String, Any?> =
+    mapOf("name" to name, "category" to category, "used" to used, "quantity" to quantity, "day" to day)
+
+fun outcomeFromRemote(id: String, data: Map<String, Any?>, shared: Boolean) = Outcome(
+    name = data["name"] as? String ?: "",
+    category = data["category"] as? String ?: "Other",
+    used = data["used"] as? Boolean ?: false,
+    quantity = (data["quantity"] as? Number)?.toInt() ?: 1,
+    day = (data["day"] as? Number)?.toLong() ?: 0,
+    id = id,
+    shared = shared,
+)
+
 /**
  * Shares the pantry through Firestore. The local database stays what the app reads, so everything
  * works offline; Firestore queues changes and sends them when there is a connection.
@@ -81,6 +99,7 @@ class Household private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("household", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var syncing: Job? = null
+    private var syncingHistory: Job? = null
 
     private val codeState = MutableStateFlow(prefs.getString("code", null))
     val code: StateFlow<String?> = codeState
@@ -89,12 +108,17 @@ class Household private constructor(private val context: Context) {
     /** Why sync is not running, or null. */
     val problem: StateFlow<String?> = problemState
 
+    private val historyProblemState = MutableStateFlow<String?>(null)
+    /** Why used and discarded items are not being shared, or null. */
+    val historyProblem: StateFlow<String?> = historyProblemState
+
     /** False when the app was built without a Firebase project. */
     val available: Boolean get() = FirebaseApp.getApps(context).isNotEmpty()
 
     private fun household(code: String) =
         FirebaseFirestore.getInstance().collection("households").document(code)
     private fun items(code: String) = household(code).collection("items")
+    private fun history(code: String) = household(code).collection("history")
 
     suspend fun save(item: Item) {
         dao.save(item)
@@ -104,6 +128,23 @@ class Household private constructor(private val context: Context) {
     suspend fun delete(item: Item) {
         dao.delete(item.remoteId)
         shared { items(it).document(item.remoteId).delete() }
+    }
+
+    /** Records [outcome] and takes its quantity off [item], removing the item when none is left. */
+    suspend fun finish(item: Item, outcome: Outcome) {
+        val left = dao.finish(item, outcome)
+        // Sent separately, so that the item is still updated if the history is refused.
+        shared {
+            val remote = items(it).document(item.remoteId)
+            if (left == null) remote.delete() else remote.set(left.toRemote())
+        }
+        shared { history(it).document(outcome.id).set(outcome.toRemote()) }
+    }
+
+    suspend fun undoFinish(item: Item, outcome: Outcome) {
+        dao.undoFinish(item, outcome)
+        shared { items(it).document(item.remoteId).set(item.toRemote()) }
+        shared { history(it).document(outcome.id).delete() }
     }
 
     fun saveSchedule(settings: Settings) = shared { household(it).update(settings.schedule()) }
@@ -140,6 +181,7 @@ class Household private constructor(private val context: Context) {
         val code = codeState.value ?: return@online
         // Stop listening first: the listeners would report losing access as a problem.
         syncing?.cancelAndJoin()
+        syncingHistory?.cancelAndJoin()
         try {
             household(code).update("members", FieldValue.arrayRemove(signIn())).await()
         } catch (e: Exception) {
@@ -148,7 +190,10 @@ class Household private constructor(private val context: Context) {
         }
         prefs.edit { clear() }
         problemState.value = null
+        historyProblemState.value = null
         codeState.value = null
+        // The copy kept here belongs to this phone now, and goes along to the next household.
+        dao.markOutcomesUnshared()
     }
 
     /** Adds this phone's items to the household, without overwriting ones it already has. */
@@ -181,20 +226,49 @@ class Household private constructor(private val context: Context) {
     @Synchronized
     fun startSync() {
         val code = codeState.value ?: return
-        if (!available || syncing?.isActive == true) return
-        syncing = scope.launch {
-            try {
-                ensureMember(code)
-                problemState.value = null
-                coroutineScope {
-                    launch { items(code).snapshots(MetadataChanges.INCLUDE).collect { apply(it) } }
-                    launch { household(code).snapshots().collect { apply(it) } }
-                }
-            } catch (e: FirebaseException) {
-                Log.w(TAG, "Sync stopped", e)
-                problemState.value = "Not syncing with the household. Check your connection, then " +
-                    "reopen the app. If it continues, leave and join again with the code."
+        if (!available) return
+        if (syncing?.isActive != true) syncing = syncItems(code)
+        if (syncingHistory?.isActive != true) syncingHistory = syncHistory(code)
+    }
+
+    private fun syncItems(code: String) = scope.launch {
+        try {
+            ensureMember(code)
+            problemState.value = null
+            coroutineScope {
+                launch { items(code).snapshots(MetadataChanges.INCLUDE).failing().collect { apply(it) } }
+                launch { household(code).snapshots().failing().collect { apply(it) } }
             }
+        } catch (e: FirebaseException) {
+            Log.w(TAG, "Sync stopped", e)
+            problemState.value = "Not syncing with the household. Check your connection, then " +
+                "reopen the app. If it continues, leave and join again with the code."
+        }
+    }
+
+    /** Separate from [syncItems]: a Firebase project with older rules refuses the history only. */
+    private fun syncHistory(code: String) = scope.launch {
+        try {
+            ensureMember(code)
+            // Whatever was recorded before joining, or refused earlier. Not awaited, as in [shared].
+            dao.unsharedOutcomes().forEach { outcome ->
+                history(code).document(outcome.id).set(outcome.toRemote())
+                    .addOnFailureListener { Log.w(TAG, "History was not shared", it) }
+            }
+            val since = historyStart(LocalDate.now())
+            history(code).whereGreaterThanOrEqualTo("day", since).snapshots(MetadataChanges.INCLUDE).failing().collect { snapshot ->
+                if (!snapshot.metadata.isFromCache) historyProblemState.value = null
+                dao.applyHistory(
+                    snapshot.documents.map { outcomeFromRemote(it.id, it.data.orEmpty(), shared = !it.metadata.hasPendingWrites()) },
+                    since, complete = !snapshot.metadata.isFromCache,
+                )
+            }
+        } catch (e: FirebaseException) {
+            Log.w(TAG, "History sync stopped", e)
+            historyProblemState.value =
+                if ((e as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                    "Only this phone's history is shown. To share it with your household, publish the new rules in Firebase, then reopen the app."
+                else "History isn't syncing with the household. Check your connection, then reopen the app."
         }
     }
 
@@ -254,6 +328,11 @@ class Household private constructor(private val context: Context) {
             instance ?: Household(context.applicationContext).also { instance = it }
         }
     }
+}
+
+/** Firestore ends a refused listener with a cancellation, which would pass unnoticed; this throws its cause. */
+private fun <T> Flow<T>.failing(): Flow<T> = catch { error ->
+    throw generateSequence(error) { it.cause }.firstOrNull { it is FirebaseException } ?: error
 }
 
 /** The clean-up schedule is shared; the reminder time and warning period are per phone. */

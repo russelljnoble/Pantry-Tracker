@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,12 +77,14 @@ import app.pantrytracker.R
 import app.pantrytracker.WidgetTap
 import app.pantrytracker.data.Item
 import app.pantrytracker.data.LOCATIONS
+import app.pantrytracker.data.Outcome
 import app.pantrytracker.data.tagList
 import app.pantrytracker.expiryText
 import app.pantrytracker.freshness
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -288,44 +293,71 @@ private fun EmptyPantry(filtered: Boolean) {
     }
 }
 
-fun removeWithUndo(
-    model: PantryViewModel, item: Item, scope: CoroutineScope, snackbar: SnackbarHostState,
-) {
-    model.delete(item)
-    scope.launch {
-        snackbar.currentSnackbarData?.dismiss()
-        val result = snackbar.showSnackbar(
-            "${item.name} removed", actionLabel = "Undo", duration = SnackbarDuration.Short,
-        )
-        if (result == SnackbarResult.ActionPerformed) model.restore(item)
-    }
-}
-
-/** Returns a function that asks before removing an item. */
+/** Returns a function that asks what happened to an item before taking it off the list. */
 @Composable
 fun rememberRemover(model: PantryViewModel, scope: CoroutineScope, snackbar: SnackbarHostState): (Item) -> Unit {
     var asking by remember { mutableStateOf<Item?>(null) }
     val household by model.householdCode.collectAsStateWithLifecycle()
+
+    fun offerUndo(message: String, undo: () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) undo()
+        }
+    }
+
     asking?.let { item ->
-        AlertDialog(
-            onDismissRequest = { asking = null },
-            title = { Text("Delete ${item.name}?") },
-            text = {
-                Text(
-                    if (household != null) "This removes it for everyone in your household."
-                    else "This removes it from your pantry.",
-                )
+        RemoveDialog(
+            item, inHousehold = household != null, onDismiss = { asking = null },
+            onDelete = {
+                asking = null
+                model.delete(item)
+                offerUndo("${item.name} deleted") { model.restore(item) }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = { asking = null; removeWithUndo(model, item, scope, snackbar) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete") }
+            onFinish = { used, quantity ->
+                asking = null
+                val outcome = Outcome(item.name, item.category, used, quantity, LocalDate.now().toEpochDay())
+                model.finish(item, outcome)
+                val what = if (quantity > 1) "$quantity × ${item.name}" else item.name
+                offerUndo("$what marked as ${if (used) "used" else "discarded"}") { model.undoFinish(item, outcome) }
             },
-            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
         )
     }
     return { asking = it }
+}
+
+@Composable
+private fun RemoveDialog(
+    item: Item, inHousehold: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit, onFinish: (Boolean, Int) -> Unit,
+) {
+    var quantity by remember(item) { mutableIntStateOf(1) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("What happened to ${item.name}?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (item.quantity > 1) {
+                    CardRow("How many?") { Stepper(quantity, 1..item.quantity) { quantity = it } }
+                    TextButton(onClick = { quantity = item.quantity }, enabled = quantity < item.quantity) {
+                        Text("All ${item.quantity}")
+                    }
+                }
+                Button(onClick = { onFinish(true, quantity) }, Modifier.fillMaxWidth()) { Text("Used") }
+                Button(onClick = { onFinish(false, quantity) }, Modifier.fillMaxWidth(), colors = quietButton()) { Text("Discarded") }
+                TextButton(
+                    onClick = onDelete, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(if (item.quantity > 1) "Delete all ${item.quantity}" else "Delete") }
+                Text(
+                    "Delete is for items added by mistake, and isn't counted." +
+                        if (inHousehold) " Any choice changes the pantry for your whole household." else "",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

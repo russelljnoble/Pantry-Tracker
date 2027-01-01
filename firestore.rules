@@ -39,16 +39,29 @@ service cloud.firestore {
         && changesOnly(['nextCleanup', 'cleanupEveryDays'])
         && validSchedule();
 
+      function isMember() {
+        return request.auth != null && request.auth.uid in
+          get(/databases/$(database)/documents/households/$(code)).data.members;
+      }
+
       match /items/{item} {
-        function isMember() {
-          return request.auth != null && request.auth.uid in
-            get(/databases/$(database)/documents/households/$(code)).data.members;
-        }
         allow read, delete: if isMember();
         allow create, update: if isMember()
           && request.resource.data.name is string
           && request.resource.data.keys().hasOnly(['barcode', 'name', 'brand', 'location',
             'category', 'tags', 'quantity', 'expiryDay', 'notes']);
+      }
+
+      // What was used or discarded.
+      match /history/{entry} {
+        allow read, delete: if isMember();
+        allow create, update: if isMember()
+          && request.resource.data.name is string
+          && request.resource.data.category is string
+          && request.resource.data.used is bool
+          && request.resource.data.quantity is int
+          && request.resource.data.day is int
+          && request.resource.data.keys().hasOnly(['name', 'category', 'used', 'quantity', 'day']);
       }
     }
   }

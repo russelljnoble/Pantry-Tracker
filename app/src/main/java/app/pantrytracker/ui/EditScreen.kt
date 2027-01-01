@@ -123,14 +123,7 @@ fun EditScreen(model: PantryViewModel, openDateCamera: () -> Unit, onClose: () -
                 MenuRow("Category", CATEGORIES, draft.category, emoji = true) { model.draft = model.draft.copy(category = it) }
                 Line()
                 CardRow("Quantity") {
-                    IconButton(
-                        enabled = draft.quantity > 1,
-                        onClick = { model.draft = model.draft.copy(quantity = model.draft.quantity - 1) },
-                    ) { Text("−", Modifier.semantics { contentDescription = "One fewer" }, style = MaterialTheme.typography.headlineSmall) }
-                    Text("${draft.quantity}", style = MaterialTheme.typography.titleMedium)
-                    IconButton(
-                        onClick = { model.draft = model.draft.copy(quantity = model.draft.quantity + 1) },
-                    ) { Text("+", Modifier.semantics { contentDescription = "One more" }, style = MaterialTheme.typography.headlineSmall) }
+                    Stepper(draft.quantity, 1..Int.MAX_VALUE) { model.draft = model.draft.copy(quantity = it) }
                 }
             }
 

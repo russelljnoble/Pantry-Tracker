@@ -47,7 +47,12 @@ fun PantryUi(model: PantryViewModel) {
             composable("items") {
                 ItemsScreen(model, openForm, openAppearance) { location -> BottomBar(nav, "items") { add(location) } }
             }
-            composable("cleanup") { CleanupScreen(model, openForm) { BottomBar(nav, "cleanup") { add(null) } } }
+            composable("cleanup") {
+                CleanupScreen(model, openForm, openHistory = { nav.navigate("history") { launchSingleTop = true } }) {
+                    BottomBar(nav, "cleanup") { add(null) }
+                }
+            }
+            composable("history") { HistoryScreen(model, onClose = { nav.popBackStack("history", inclusive = true) }) }
             composable("household") { HouseholdScreen(model) { BottomBar(nav, "household") { add(null) } } }
             composable("appearance") { AppearanceScreen(onClose = { nav.popBackStack("appearance", inclusive = true) }) }
             composable("edit") {

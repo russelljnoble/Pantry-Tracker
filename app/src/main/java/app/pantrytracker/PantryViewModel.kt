@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantrytracker.data.Item
+import app.pantrytracker.data.Outcome
 import app.pantrytracker.data.PantryDatabase
 import app.pantrytracker.data.Product
 import app.pantrytracker.data.ProductLookup
@@ -30,6 +31,11 @@ class PantryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Everything added before, for suggestions while typing a name. */
     val remembered = dao.remembered().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** What was used and discarded in the last six months. */
+    val outcomes = dao.outcomes(historyStart(LocalDate.now()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val historyProblem = household.historyProblem
 
     /** Fills the form from an earlier item. Expiry, quantity and notes belong to the new one. */
     fun fillFrom(known: Remembered) {
@@ -127,6 +133,8 @@ class PantryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun delete(item: Item) { viewModelScope.launch { household.delete(item) } }
+    fun finish(item: Item, outcome: Outcome) { viewModelScope.launch { household.finish(item, outcome) } }
+    fun undoFinish(item: Item, outcome: Outcome) { viewModelScope.launch { household.undoFinish(item, outcome) } }
     fun restore(item: Item) { viewModelScope.launch { household.save(item) } }
 
     fun update(new: Settings) {

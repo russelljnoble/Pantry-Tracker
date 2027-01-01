@@ -242,6 +242,17 @@ fun CardRow(label: String, modifier: Modifier = Modifier, end: @Composable RowSc
     }
 }
 
+@Composable
+fun Stepper(value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    IconButton(enabled = value > range.first, onClick = { onChange(value - 1) }) {
+        Text("−", Modifier.semantics { contentDescription = "One fewer" }, style = MaterialTheme.typography.headlineSmall)
+    }
+    Text("$value", style = MaterialTheme.typography.titleMedium)
+    IconButton(enabled = value < range.last, onClick = { onChange(value + 1) }) {
+        Text("+", Modifier.semantics { contentDescription = "One more" }, style = MaterialTheme.typography.headlineSmall)
+    }
+}
+
 /** A [CardRow] that opens a menu of choices. */
 @Composable
 fun MenuRow(label: String, options: List<String>, selected: String, emoji: Boolean = false, onSelect: (String) -> Unit) {

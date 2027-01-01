@@ -69,3 +69,18 @@ test('households cannot be replaced, deleted or created badly', async () => {
   await assertFails(setDoc(home(eve, 'WXYZ2345'), { ...fresh('eve'), extra: 1 }));
   await assertFails(setDoc(milk(as('ann')), { name: 'Milk', extra: 1 }));
 });
+
+test('history is for members only, and has a fixed shape', async () => {
+  const entry = (db) => doc(db, 'households', CODE, 'history', 'one');
+  const used = { name: 'Milk', category: 'Dairy & eggs', used: true, quantity: 1, day: 20000 };
+  await assertSucceeds(setDoc(entry(as('ann')), used));
+  await assertFails(setDoc(entry(as('ann')), { ...used, extra: 1 }));
+  await assertFails(setDoc(entry(as('ann')), { ...used, used: 'yes' }));
+  const bob = as('bob');
+  await assertFails(getDoc(entry(bob)));
+  await assertFails(setDoc(entry(bob), used));
+  await assertFails(deleteDoc(entry(bob)));
+  await updateDoc(home(bob), { members: arrayUnion('bob') });
+  await assertSucceeds(getDocs(collection(bob, 'households', CODE, 'history')));
+  await assertSucceeds(deleteDoc(entry(bob)));
+});

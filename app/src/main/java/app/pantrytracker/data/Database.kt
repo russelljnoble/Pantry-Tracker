@@ -79,6 +79,22 @@ fun suggestions(typed: String, known: List<Remembered>): List<Remembered> {
         .take(4)
 }
 
+/** Something that was used up or thrown out. */
+@Entity(tableName = "outcomes", indices = [Index("day")])
+data class Outcome(
+    val name: String,
+    val category: String,
+    /** False when it was discarded. */
+    val used: Boolean,
+    val quantity: Int,
+    /** Days since 1970-01-01. */
+    val day: Long,
+    /** The same on every phone in a household. */
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    /** True once the household is known to have it. Only then can its absence there mean it was undone. */
+    val shared: Boolean = false,
+)
+
 @Dao
 interface PantryDao {
     // SQLite sorts nulls first, so undated items are pushed to the end explicitly.
@@ -126,13 +142,52 @@ interface PantryDao {
         }
     }
 
+    @Query("SELECT * FROM outcomes WHERE day >= :since")
+    fun outcomes(since: Long): Flow<List<Outcome>>
+
+    @Query("SELECT * FROM outcomes WHERE shared = 0")
+    suspend fun unsharedOutcomes(): List<Outcome>
+
+    @Query("SELECT id FROM outcomes WHERE shared = 1 AND day >= :since")
+    suspend fun sharedOutcomeIds(since: Long): List<String>
+
+    @Query("UPDATE outcomes SET shared = 0")
+    suspend fun markOutcomesUnshared()
+
+    @Upsert suspend fun upsert(outcome: Outcome)
+
+    @Query("DELETE FROM outcomes WHERE id = :id")
+    suspend fun deleteOutcome(id: String)
+
+    /** Records what happened to some or all of [item], and returns what is left of it. */
+    @Transaction
+    suspend fun finish(item: Item, outcome: Outcome): Item? {
+        upsert(outcome)
+        val left = item.copy(quantity = item.quantity - outcome.quantity).takeIf { it.quantity > 0 }
+        if (left == null) delete(item.remoteId) else store(left)
+        return left
+    }
+
+    @Transaction
+    suspend fun undoFinish(item: Item, outcome: Outcome) {
+        deleteOutcome(outcome.id)
+        store(item)
+    }
+
+    /** Applies household history. [complete] means this is the server's full list from [since]. */
+    @Transaction
+    suspend fun applyHistory(outcomes: List<Outcome>, since: Long, complete: Boolean) {
+        outcomes.forEach { upsert(it) }
+        if (complete) (sharedOutcomeIds(since) - outcomes.map { it.id }.toSet()).forEach { deleteOutcome(it) }
+    }
+
     @Query("SELECT * FROM products WHERE barcode = :barcode")
     suspend fun product(barcode: String): Product?
 
     @Upsert suspend fun save(product: Product)
 }
 
-@Database(entities = [Item::class, Product::class, Remembered::class], version = 3)
+@Database(entities = [Item::class, Product::class, Remembered::class, Outcome::class], version = 4)
 abstract class PantryDatabase : RoomDatabase() {
     abstract fun dao(): PantryDao
 
@@ -162,12 +217,22 @@ abstract class PantryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE outcomes (name TEXT NOT NULL, category TEXT NOT NULL, used INTEGER NOT NULL, " +
+                        "quantity INTEGER NOT NULL, day INTEGER NOT NULL, id TEXT NOT NULL, shared INTEGER NOT NULL, PRIMARY KEY(id))",
+                )
+                db.execSQL("CREATE INDEX index_outcomes_day ON outcomes(day)")
+            }
+        }
+
         @Volatile private var instance: PantryDatabase? = null
 
         fun get(context: Context): PantryDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, PantryDatabase::class.java, "pantry.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
     }
 }

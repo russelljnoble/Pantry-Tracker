@@ -42,7 +42,10 @@ private val HEADS_UP = linkedMapOf("1 day" to 1, "3 days" to 3, "7 days" to 7, "
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CleanupScreen(model: PantryViewModel, openForm: () -> Unit, bottomBar: @Composable () -> Unit) {
+fun CleanupScreen(
+    model: PantryViewModel, openForm: () -> Unit, openHistory: () -> Unit, bottomBar: @Composable () -> Unit,
+) {
+    val outcomes by model.outcomes.collectAsStateWithLifecycle()
     val items by model.items.collectAsStateWithLifecycle()
     val settings = model.settings
     val today = rememberToday()
@@ -96,6 +99,7 @@ fun CleanupScreen(model: PantryViewModel, openForm: () -> Unit, bottomBar: @Comp
             ) else SectionTitle("To check", toCheck.size)
         }
         itemRows(toCheck, today, settings.soonDays, { model.edit(it); openForm() }, remove)
+        item { HistoryCard(outcomes, today, openHistory) }
         item {
             Panel {
                 Text("Reminders", style = MaterialTheme.typography.titleMedium)

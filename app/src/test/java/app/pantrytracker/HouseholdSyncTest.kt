@@ -4,17 +4,23 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.pantrytracker.data.Item
+import app.pantrytracker.data.Outcome
 import app.pantrytracker.data.PantryDatabase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -86,6 +92,17 @@ class HouseholdSyncTest {
         assertEquals(body, 200, status)
     }
 
+    private fun publishRules(rules: String) {
+        val http = URI("http://$emulator/emulator/v1/projects/demo-pantry:securityRules").toURL().openConnection() as HttpURLConnection
+        http.requestMethod = "PUT"
+        http.setRequestProperty("Content-Type", "application/json")
+        http.doOutput = true
+        val file = JSONObject().put("name", "firestore.rules").put("content", rules)
+        val body = JSONObject().put("rules", JSONObject().put("files", JSONArray().put(file)))
+        http.outputStream.use { it.write(body.toString().toByteArray()) }
+        assertEquals(200, http.responseCode)
+    }
+
     @Test fun `a pantry is shared, kept in sync and left`() {
         assumeTrue("Firebase emulators are not running", emulator != null)
         FirebaseApp.initializeApp(
@@ -95,6 +112,10 @@ class HouseholdSyncTest {
         FirebaseAuth.getInstance().useEmulator("127.0.0.1", 9099)
         FirebaseFirestore.getInstance().useEmulator("127.0.0.1", 8080)
         val household = Household.get(context)
+        // Start with the rules from before there was a history.
+        val rules = File("../firestore.rules").readText()
+        val historyRules = rules.substring(rules.indexOf("      // What was used"), rules.lastIndexOf("    }\n  }\n}"))
+        publishRules(rules.replace(historyRules, ""))
 
         run { household.save(Item(name = "Rice", remoteId = "rice")) }
         val wrong = runCatching { run { household.join("ZZZZ-9999") } }.exceptionOrNull()
@@ -121,6 +142,45 @@ class HouseholdSyncTest {
         run { household.delete(dao.itemsNow().first { it.name == "Duck eggs" }) }
         waitFor("the deletion to be sent") { otherReads("$code/items/eggs") == null }
 
+        // Without the history rules, items still sync, and the history waits on this phone.
+        waitFor("the history to be refused") { household.historyProblem.value != null }
+        val day = LocalDate.now().toEpochDay()
+        fun used(id: String, quantity: Int = 1) = Outcome("Oats", "Other", true, quantity, day, id)
+        run { household.save(Item(name = "Oats", quantity = 3, remoteId = "oats")) }
+        run { household.finish(dao.itemsNow().single(), used("first")) }
+        waitFor("the quantity to be sent") { otherReads("$code/items/oats")?.contains("\"integerValue\": \"2\"") == true }
+        assertNull(household.problem.value)
+        assertNull(otherReads("$code/history/first"))
+
+        // Once the rules are published, it is sent on reopening, and travels both ways.
+        publishRules(rules)
+        household.startSync()
+        waitFor("the history to be sent") { otherReads("$code/history/first") != null }
+        waitFor("the problem to clear") { household.historyProblem.value == null }
+        waitFor("the history to be confirmed") { dao.unsharedOutcomes().isEmpty() }
+        val fields = """{"name":{"stringValue":"Ham"},"category":{"stringValue":"Other"},"used":{"booleanValue":false},""" +
+            """"quantity":{"integerValue":"2"},"day":{"integerValue":"$day"}}"""
+        commit("""{"update":{"name":"$root/households/$code/history/ham","fields":$fields}}""")
+        waitFor("Ham to arrive") { dao.outcomes(0).first().any { it.name == "Ham" && !it.used && it.quantity == 2 } }
+        otherDeletes("$code/history/ham")
+        waitFor("Ham to be undone") { dao.outcomes(0).first().none { it.name == "Ham" } }
+        val oats = run { dao.itemsNow().single() }
+        run { household.finish(oats, used("last", 2)) }
+        waitFor("Oats to go") { otherReads("$code/items/oats") == null && otherReads("$code/history/last") != null }
+        run { household.undoFinish(oats, used("last", 2)) }
+        waitFor("Oats to return") { otherReads("$code/items/oats") != null && otherReads("$code/history/last") == null }
+        run { household.delete(oats) }
+
+        // Losing access is reported, and sync picks up again once it is back.
+        publishRules(rules.replace("return request.auth != null && request.auth.uid in", "return false && request.auth.uid in"))
+        otherWrites("$code/items/peas", "name", """{"stringValue":"Peas"}""") // Makes the emulator check again.
+        waitFor("lost access to be reported") { household.problem.value != null }
+        publishRules(rules)
+        waitFor("sync to restart") { household.startSync(); household.problem.value == null }
+        otherWrites("$code/items/corn", "name", """{"stringValue":"Corn"}""")
+        waitFor("Corn to arrive") { dao.itemsNow().any { it.name == "Corn" } }
+        run { dao.itemsNow().forEach { household.delete(it) } }
+
         // Leaving keeps a copy but stops sharing. Rejoining does not overwrite newer data.
         run { household.save(Item(name = "Tea", remoteId = "tea")) }
         waitFor("Tea to be sent") { otherReads("$code/items/tea") != null }
@@ -133,6 +193,7 @@ class HouseholdSyncTest {
         run { household.join(displayCode(code).lowercase()) }
         waitFor("both pantries to merge") { dao.itemsNow().map { it.name }.sorted() == listOf("Jam", "Tea") }
         assertTrue(otherReads("$code/items/jam") != null)
+        assertEquals(listOf("first"), run { dao.outcomes(0).first().map { it.id } })
         run { household.refresh() }
         assertEquals(2, run { dao.itemsNow() }.size)
     }

@@ -22,11 +22,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import app.pantrytracker.data.Item
+import app.pantrytracker.data.Outcome
 import app.pantrytracker.data.PantryDatabase
 import app.pantrytracker.ui.formatDay
 import app.pantrytracker.ui.wheelDate
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -100,7 +102,7 @@ open class AppSmokeTest {
         waitFor("#breakfast")
         screenshot("items")
         app.onNodeWithContentDescription("Remove Full cream milk").performClick()
-        waitFor("Delete Full cream milk?")
+        waitFor("What happened to Full cream milk?")
         screenshot("delete")
         app.onNodeWithText("Cancel").performClick()
         app.onNodeWithText("Full cream milk").assertExists()
@@ -109,6 +111,17 @@ open class AppSmokeTest {
         waitFor("Nothing here yet")
         app.onNodeWithText("Undo").performClick()
         waitFor("Expires today")
+
+        // Using it up removes it and counts it; undoing takes back both.
+        val dao = PantryDatabase.get(app.activity).dao()
+        fun counted() = runBlocking { dao.outcomes(0).first().sumOf { it.quantity } }
+        app.onNodeWithContentDescription("Remove Full cream milk").performClick()
+        app.onNodeWithText("Used").performClick()
+        waitFor("Nothing here yet")
+        assertEquals(1, counted())
+        app.onNodeWithText("Undo").performClick()
+        waitFor("Expires today")
+        assertEquals(0, counted())
 
         // Typing a repeat item suggests it from the third letter, and fills in its details.
         app.onNodeWithContentDescription("Add food").performClick()
@@ -136,6 +149,22 @@ open class AppSmokeTest {
         }
         waitFor("Sea salt")
         screenshot("list")
+        // Some of several: the rest stay.
+        app.onNodeWithContentDescription("Remove Free range eggs").performClick()
+        app.onNodeWithContentDescription("One more").performClick()
+        screenshot("remove-some")
+        app.onNodeWithText("Discarded").performClick()
+        waitFor("Free range eggs × 4")
+        waitFor("2 × Free range eggs marked as discarded")
+        app.onNodeWithContentDescription("Remove Diced tomatoes").performClick()
+        app.onNodeWithText("All 3").performClick()
+        app.onNodeWithText("Used").performClick()
+        app.waitUntil(10_000) { runBlocking { dao.itemsNow().none { it.name == "Diced tomatoes" } } }
+        waitFor("3 × Diced tomatoes marked as used")
+        app.onNodeWithText("Undo").performClick()
+        waitFor("Diced tomatoes × 3")
+        assertEquals(2, counted())
+        runBlocking { dao.upsert(Outcome("Sourdough", "Bakery", true, 7, today)) }
         app.onNodeWithText("Good for now").performClick()
         app.onAllNodesWithText("Diced tomatoes", substring = true).assertCountEquals(0)
         screenshot("collapsed")
@@ -162,7 +191,6 @@ open class AppSmokeTest {
         waitFor("Sea salt")
         screenshot("list-restyled")
         runBlocking {
-            val dao = PantryDatabase.get(app.activity).dao()
             dao.itemsNow().filter { it.name != "Full cream milk" }.forEach { dao.delete(it.remoteId) }
         }
 
@@ -177,6 +205,12 @@ open class AppSmokeTest {
         app.onNodeWithText("OK").performClick()
         waitFor("Clean-up is due today")
         screenshot("cleanup")
+        waitFor("This month: 7 used, 2 discarded")
+        app.onNodeWithText("Used and discarded").performScrollTo().performClick()
+        waitFor("Thrown out most")
+        waitFor("77%")
+        screenshot("history")
+        app.onNodeWithContentDescription("Back").performClick()
         app.onNodeWithText("Finish clean-up").performClick()
         waitFor("Next clean-up:")
 

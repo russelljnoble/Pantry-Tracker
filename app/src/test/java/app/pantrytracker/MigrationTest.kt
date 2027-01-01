@@ -34,7 +34,7 @@ class MigrationTest {
             db.version = 1
         }
         val room = Room.databaseBuilder(context, PantryDatabase::class.java, "old.db")
-            .addMigrations(PantryDatabase.MIGRATION_1_2, PantryDatabase.MIGRATION_2_3).build()
+            .addMigrations(PantryDatabase.MIGRATION_1_2, PantryDatabase.MIGRATION_2_3, PantryDatabase.MIGRATION_3_4).build()
         val items = room.dao().itemsNow()
         val remembered = room.dao().remembered().first()
         room.close()

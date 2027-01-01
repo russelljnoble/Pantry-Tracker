@@ -12,7 +12,8 @@ An Android app for logging what is in your pantry, fridge and freezer.
 - Schedule repeating clean-ups, with a list of what has expired or is about to
 - Read printed expiry dates with the camera, on the phone itself (trial)
 - Choose colours for light and dark mode, and a font
-- Samsung One UI inspired layout, with collapsible groups and a check before deleting
+- Samsung One UI inspired layout, with collapsible groups
+- Mark items as used or discarded, with monthly totals and what is thrown out most
 - "Add food" home screen widget with its own colour, opacity and corner options
 - Share one pantry with your household using a code
 - Daily reminder when something is close to expiring or a clean-up is due
@@ -42,6 +43,7 @@ Sharing needs a free Firebase project. Without one the app still builds, with sh
 3. Under Authentication, enable the Anonymous sign-in method.
 4. Under Firestore Database, create a database in production mode. Its location can't be changed later.
 5. Replace the contents of the database's Rules tab with `firestore.rules`, and publish.
+   Do this again when that file changes: 1.7 added the shared history of used and discarded items.
 
 The rules let in anyone who knows a household's code, and nobody else. To test the rules and
 syncing against local emulators (needs Node and Java 21):
