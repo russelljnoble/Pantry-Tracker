@@ -6,15 +6,18 @@ import androidx.core.content.edit
 import app.pantrytracker.data.Item
 import app.pantrytracker.data.Outcome
 import app.pantrytracker.data.PantryDatabase
+import app.pantrytracker.data.ShoppingEntry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
@@ -53,11 +56,14 @@ fun parseCode(text: String): String? =
     text.uppercase().filter { it.isLetterOrDigit() }
         .takeIf { code -> code.length == CODE_LENGTH && code.all { it in CODE_LETTERS } }
 
-fun Item.toRemote(): Map<String, Any?> = mapOf(
+/** The fields added in 1.8. Rules published before then refuse an item that has them. */
+private fun Item.newFields() = mapOf("openedDay" to openedDay, "sealedExpiryDay" to sealedExpiryDay, "estimated" to estimated)
+
+fun Item.toRemote(newFields: Boolean = true): Map<String, Any?> = mapOf(
     "barcode" to barcode, "name" to name, "brand" to brand, "location" to location,
     "category" to category, "tags" to tags, "quantity" to quantity, "expiryDay" to expiryDay,
     "notes" to notes,
-)
+) + if (newFields) newFields() else emptyMap()
 
 fun itemFromRemote(id: String, data: Map<String, Any?>): Item {
     val blank = Item(remoteId = id)
@@ -71,8 +77,28 @@ fun itemFromRemote(id: String, data: Map<String, Any?>): Item {
         quantity = (data["quantity"] as? Number)?.toInt() ?: 1,
         expiryDay = (data["expiryDay"] as? Number)?.toLong(),
         notes = data["notes"] as? String ?: "",
+        openedDay = (data["openedDay"] as? Number)?.toLong(),
+        sealedExpiryDay = (data["sealedExpiryDay"] as? Number)?.toLong(),
+        estimated = data["estimated"] as? Boolean ?: false,
     )
 }
+
+/** An item sent without the newer fields keeps what this phone knows, unless its date has been changed. */
+fun Item.withKnown(local: Item?): Item =
+    if (local == null || local.expiryDay != expiryDay) this
+    else copy(openedDay = local.openedDay, sealedExpiryDay = local.sealedExpiryDay, estimated = local.estimated)
+
+fun ShoppingEntry.toRemote(): Map<String, Any?> =
+    mapOf("name" to name, "category" to category, "quantity" to quantity, "ticked" to ticked)
+
+fun shoppingFromRemote(id: String, data: Map<String, Any?>, shared: Boolean) = ShoppingEntry(
+    name = data["name"] as? String ?: "",
+    category = data["category"] as? String ?: "Other",
+    quantity = (data["quantity"] as? Number)?.toInt() ?: 1,
+    ticked = data["ticked"] as? Boolean ?: false,
+    id = id,
+    shared = shared,
+)
 
 fun Outcome.toRemote(): Map<String, Any?> =
     mapOf("name" to name, "category" to category, "used" to used, "quantity" to quantity, "day" to day)
@@ -100,6 +126,7 @@ class Household private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var syncing: Job? = null
     private var syncingHistory: Job? = null
+    private var syncingShopping: Job? = null
 
     private val codeState = MutableStateFlow(prefs.getString("code", null))
     val code: StateFlow<String?> = codeState
@@ -112,6 +139,13 @@ class Household private constructor(private val context: Context) {
     /** Why used and discarded items are not being shared, or null. */
     val historyProblem: StateFlow<String?> = historyProblemState
 
+    private val shoppingProblemState = MutableStateFlow<String?>(null)
+    /** Why the shopping list is not being shared, or null. */
+    val shoppingProblem: StateFlow<String?> = shoppingProblemState
+
+    /** Whether the household's rules are known to be recent enough for [newFields] and the shopping list. */
+    private val newRules get() = prefs.getBoolean("newRules", false)
+
     /** False when the app was built without a Firebase project. */
     val available: Boolean get() = FirebaseApp.getApps(context).isNotEmpty()
 
@@ -119,10 +153,12 @@ class Household private constructor(private val context: Context) {
         FirebaseFirestore.getInstance().collection("households").document(code)
     private fun items(code: String) = household(code).collection("items")
     private fun history(code: String) = household(code).collection("history")
+    private fun shopping(code: String) = household(code).collection("shopping")
+    private fun send(item: Item) = shared { items(it).document(item.remoteId).set(item.toRemote(newRules)) }
 
     suspend fun save(item: Item) {
         dao.save(item)
-        shared { items(it).document(item.remoteId).set(item.toRemote()) }
+        send(item)
     }
 
     suspend fun delete(item: Item) {
@@ -134,17 +170,54 @@ class Household private constructor(private val context: Context) {
     suspend fun finish(item: Item, outcome: Outcome) {
         val left = dao.finish(item, outcome)
         // Sent separately, so that the item is still updated if the history is refused.
-        shared {
-            val remote = items(it).document(item.remoteId)
-            if (left == null) remote.delete() else remote.set(left.toRemote())
-        }
+        if (left == null) shared { items(it).document(item.remoteId).delete() } else send(left)
         shared { history(it).document(outcome.id).set(outcome.toRemote()) }
     }
 
     suspend fun undoFinish(item: Item, outcome: Outcome) {
         dao.undoFinish(item, outcome)
-        shared { items(it).document(item.remoteId).set(item.toRemote()) }
+        send(item)
         shared { history(it).document(outcome.id).delete() }
+    }
+
+    /** Opens one of [item]. When there are several, [opened] is a new item with its own id. */
+    suspend fun open(item: Item, opened: Item) {
+        val rest = dao.open(item, opened)
+        send(opened)
+        if (rest != null) send(rest)
+    }
+
+    suspend fun undoOpen(item: Item, opened: Item) {
+        dao.undoOpen(item, opened)
+        if (opened.remoteId != item.remoteId) shared { items(it).document(opened.remoteId).delete() }
+        send(item)
+    }
+
+    suspend fun saveShopping(entry: ShoppingEntry) {
+        dao.upsert(entry)
+        shared { shopping(it).document(entry.id).set(entry.toRemote()) }
+    }
+
+    /** Adds [entry], unless its name is on the list already. */
+    suspend fun addShopping(entry: ShoppingEntry) {
+        val same = dao.shoppingNow().firstOrNull { it.name.trim().equals(entry.name.trim(), ignoreCase = true) }
+        when {
+            same == null -> saveShopping(entry)
+            same.ticked || same.quantity < entry.quantity ->
+                saveShopping(same.copy(ticked = false, quantity = maxOf(same.quantity, entry.quantity)))
+        }
+    }
+
+    suspend fun deleteShopping(id: String) {
+        dao.deleteShopping(id)
+        shared { shopping(it).document(id).delete() }
+    }
+
+    /** [item] has the id of the shopping entry it came from. */
+    suspend fun putAway(item: Item) {
+        dao.putAway(item)
+        send(item)
+        shared { shopping(it).document(item.remoteId).delete() }
     }
 
     fun saveSchedule(settings: Settings) = shared { household(it).update(settings.schedule()) }
@@ -182,6 +255,7 @@ class Household private constructor(private val context: Context) {
         // Stop listening first: the listeners would report losing access as a problem.
         syncing?.cancelAndJoin()
         syncingHistory?.cancelAndJoin()
+        syncingShopping?.cancelAndJoin()
         try {
             household(code).update("members", FieldValue.arrayRemove(signIn())).await()
         } catch (e: Exception) {
@@ -191,9 +265,11 @@ class Household private constructor(private val context: Context) {
         prefs.edit { clear() }
         problemState.value = null
         historyProblemState.value = null
+        shoppingProblemState.value = null
         codeState.value = null
         // The copy kept here belongs to this phone now, and goes along to the next household.
         dao.markOutcomesUnshared()
+        dao.markShoppingUnshared()
     }
 
     /** Adds this phone's items to the household, without overwriting ones it already has. */
@@ -201,7 +277,7 @@ class Household private constructor(private val context: Context) {
         val existing = items(code).get(Source.SERVER).await().documents.map { it.id }.toSet()
         dao.itemsNow().filter { it.remoteId !in existing }.chunked(400).forEach { chunk ->
             val batch = FirebaseFirestore.getInstance().batch()
-            chunk.forEach { batch.set(items(code).document(it.remoteId), it.toRemote()) }
+            chunk.forEach { batch.set(items(code).document(it.remoteId), it.toRemote(newRules)) }
             batch.commit().await()
         }
         prefs.edit { putString("code", code); putString("uid", uid) }
@@ -229,6 +305,7 @@ class Household private constructor(private val context: Context) {
         if (!available) return
         if (syncing?.isActive != true) syncing = syncItems(code)
         if (syncingHistory?.isActive != true) syncingHistory = syncHistory(code)
+        if (syncingShopping?.isActive != true) syncingShopping = syncShopping(code)
     }
 
     private fun syncItems(code: String) = scope.launch {
@@ -246,29 +323,58 @@ class Household private constructor(private val context: Context) {
         }
     }
 
-    /** Separate from [syncItems]: a Firebase project with older rules refuses the history only. */
-    private fun syncHistory(code: String) = scope.launch {
+    private fun syncHistory(code: String): Job {
+        val since = historyStart(LocalDate.now())
+        return syncExtra(code, "history", historyProblemState, history(code), history(code).whereGreaterThanOrEqualTo("day", since), send = {
+            dao.unsharedOutcomes().associate { it.id to it.toRemote() }
+        }) { snapshot, complete ->
+            dao.applyHistory(
+                snapshot.documents.map { outcomeFromRemote(it.id, it.data.orEmpty(), shared = !it.metadata.hasPendingWrites()) },
+                since, complete,
+            )
+        }
+    }
+
+    private fun syncShopping(code: String) = syncExtra(code, "shopping list", shoppingProblemState, shopping(code), shopping(code), send = {
+        dao.shoppingNow().filter { !it.shared }.associate { it.id to it.toRemote() }
+    }) { snapshot, complete ->
+        // Only the 1.8 rules allow this list, so the new item fields can be sent from now on.
+        if (complete && !newRules) {
+            prefs.edit { putBoolean("newRules", true) }
+            dao.itemsNow().filter { it.openedDay != null || it.estimated }.forEach { send(it) }
+        }
+        dao.applyShopping(
+            snapshot.documents.map { shoppingFromRemote(it.id, it.data.orEmpty(), shared = !it.metadata.hasPendingWrites()) },
+            complete,
+        )
+    }
+
+    /**
+     * Syncs a list that older Firebase rules refuse, apart from [syncItems] so that items carry on.
+     * [send] gives what was added before joining, or refused earlier.
+     */
+    private fun syncExtra(
+        code: String, name: String, problem: MutableStateFlow<String?>,
+        collection: CollectionReference, query: Query,
+        send: suspend () -> Map<String, Map<String, Any?>>, apply: suspend (QuerySnapshot, complete: Boolean) -> Unit,
+    ) = scope.launch {
         try {
             ensureMember(code)
-            // Whatever was recorded before joining, or refused earlier. Not awaited, as in [shared].
-            dao.unsharedOutcomes().forEach { outcome ->
-                history(code).document(outcome.id).set(outcome.toRemote())
-                    .addOnFailureListener { Log.w(TAG, "History was not shared", it) }
+            // Not awaited, as in [shared].
+            send().forEach { (id, data) ->
+                collection.document(id).set(data).addOnFailureListener { Log.w(TAG, "The $name was not shared", it) }
             }
-            val since = historyStart(LocalDate.now())
-            history(code).whereGreaterThanOrEqualTo("day", since).snapshots(MetadataChanges.INCLUDE).failing().collect { snapshot ->
-                if (!snapshot.metadata.isFromCache) historyProblemState.value = null
-                dao.applyHistory(
-                    snapshot.documents.map { outcomeFromRemote(it.id, it.data.orEmpty(), shared = !it.metadata.hasPendingWrites()) },
-                    since, complete = !snapshot.metadata.isFromCache,
-                )
+            query.snapshots(MetadataChanges.INCLUDE).failing().collect { snapshot ->
+                val complete = !snapshot.metadata.isFromCache
+                if (complete) problem.value = null
+                apply(snapshot, complete)
             }
         } catch (e: FirebaseException) {
-            Log.w(TAG, "History sync stopped", e)
-            historyProblemState.value =
+            Log.w(TAG, "Syncing the $name stopped", e)
+            problem.value =
                 if ((e as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
-                    "Only this phone's history is shown. To share it with your household, publish the new rules in Firebase, then reopen the app."
-                else "History isn't syncing with the household. Check your connection, then reopen the app."
+                    "Only this phone's $name is shown. To share it with your household, publish the new rules in Firebase, then reopen the app."
+                else "The $name isn't syncing with the household. Check your connection, then reopen the app."
         }
     }
 
@@ -289,13 +395,20 @@ class Household private constructor(private val context: Context) {
         }
     }
 
-    private suspend fun apply(snapshot: QuerySnapshot) = dao.applyHousehold(
-        items = snapshot.documents.map { itemFromRemote(it.id, it.data.orEmpty()) },
-        removed = snapshot.documentChanges
-            .filter { it.type == DocumentChange.Type.REMOVED }.map { it.document.id },
-        // Firestore's own cache may be missing items, so only trust the server for removals.
-        complete = !snapshot.metadata.isFromCache,
-    )
+    private suspend fun apply(snapshot: QuerySnapshot) {
+        val local = dao.itemsNow().associateBy { it.remoteId }
+        dao.applyHousehold(
+            items = snapshot.documents.map { document ->
+                val data = document.data.orEmpty()
+                val item = itemFromRemote(document.id, data)
+                if ("openedDay" in data) item else item.withKnown(local[document.id])
+            },
+            removed = snapshot.documentChanges
+                .filter { it.type == DocumentChange.Type.REMOVED }.map { it.document.id },
+            // Firestore's own cache may be missing items, so only trust the server for removals.
+            complete = !snapshot.metadata.isFromCache,
+        )
+    }
 
     private fun apply(snapshot: DocumentSnapshot) {
         if (!snapshot.exists()) return

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -97,9 +99,9 @@ fun BigTitleScreen(
     toolbar: (@Composable () -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
     snackbar: SnackbarHostState? = null,
+    state: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
-    val state = rememberLazyListState()
     val scrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
     Scaffold(bottomBar = bottomBar, snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) }) { padding ->
         LazyColumn(
@@ -147,7 +149,7 @@ fun BigTitleScreen(
 
 /** The floating tabs, with the add button beside them. */
 @Composable
-fun FloatingBar(current: String, onTab: (String) -> Unit, onAdd: () -> Unit) {
+fun FloatingBar(current: String, onTab: (String) -> Unit, addLabel: String, onAdd: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
@@ -159,6 +161,7 @@ fun FloatingBar(current: String, onTab: (String) -> Unit, onAdd: () -> Unit) {
             Row(Modifier.height(64.dp).padding(5.dp).selectableGroup()) {
                 listOf(
                     Triple("items", "Items", Icons.Filled.Home),
+                    Triple("shopping", "Shopping", Icons.Filled.ShoppingCart),
                     Triple("cleanup", "Clean-up", Icons.Filled.DateRange),
                     Triple("household", "Household", Icons.Filled.Person),
                 ).forEach { (route, label, icon) ->
@@ -181,7 +184,7 @@ fun FloatingBar(current: String, onTab: (String) -> Unit, onAdd: () -> Unit) {
             }
         }
         Surface(
-            onClick = onAdd, Modifier.size(64.dp).semantics { contentDescription = "Add food" }, shape = CircleShape,
+            onClick = onAdd, Modifier.size(64.dp).semantics { contentDescription = addLabel }, shape = CircleShape,
             color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, shadowElevation = 6.dp,
         ) {
             Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Add, contentDescription = null, Modifier.size(30.dp)) }

@@ -40,6 +40,11 @@ data class Item(
     val notes: String = "",
     /** Identifies the item on every phone in a household; [id] is only meaningful on this one. */
     val remoteId: String = UUID.randomUUID().toString(),
+    val openedDay: Long? = null,
+    /** What [expiryDay] was before the item was opened. */
+    val sealedExpiryDay: Long? = null,
+    /** True when [expiryDay] is a typical storage time and not a printed date. */
+    val estimated: Boolean = false,
 )
 
 val Item.tagList: List<String> get() = parseTags(tags)
@@ -94,6 +99,22 @@ data class Outcome(
     /** True once the household is known to have it. Only then can its absence there mean it was undone. */
     val shared: Boolean = false,
 )
+
+@Entity(tableName = "shopping")
+data class ShoppingEntry(
+    val name: String,
+    val category: String,
+    val quantity: Int = 1,
+    /** In the trolley, but not put away yet. */
+    val ticked: Boolean = false,
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    /** As in [Outcome.shared]. */
+    val shared: Boolean = false,
+)
+
+/** How many days something keeps once opened, as last chosen for that name. */
+@Entity(tableName = "open_days")
+data class OpenDays(@PrimaryKey val nameKey: String, val days: Int)
 
 @Dao
 interface PantryDao {
@@ -181,13 +202,63 @@ interface PantryDao {
         if (complete) (sharedOutcomeIds(since) - outcomes.map { it.id }.toSet()).forEach { deleteOutcome(it) }
     }
 
+    /** Opens one of [item], and returns the unopened rest. */
+    @Transaction
+    suspend fun open(item: Item, opened: Item): Item? {
+        store(opened)
+        return item.copy(quantity = item.quantity - 1).takeIf { it.quantity > 0 }?.also { store(it) }
+    }
+
+    @Transaction
+    suspend fun undoOpen(item: Item, opened: Item) {
+        delete(opened.remoteId)
+        store(item)
+    }
+
+    @Upsert suspend fun upsert(days: OpenDays)
+
+    @Query("SELECT days FROM open_days WHERE nameKey = :nameKey")
+    suspend fun openDays(nameKey: String): Int?
+
+    @Query("SELECT * FROM shopping ORDER BY name COLLATE NOCASE")
+    fun shopping(): Flow<List<ShoppingEntry>>
+
+    @Query("SELECT * FROM shopping")
+    suspend fun shoppingNow(): List<ShoppingEntry>
+
+    @Query("UPDATE shopping SET shared = 0")
+    suspend fun markShoppingUnshared()
+
+    @Upsert suspend fun upsert(entry: ShoppingEntry)
+
+    @Query("DELETE FROM shopping WHERE id = :id")
+    suspend fun deleteShopping(id: String)
+
+    @Transaction
+    suspend fun applyShopping(entries: List<ShoppingEntry>, complete: Boolean) {
+        entries.forEach { upsert(it) }
+        if (complete) {
+            val known = entries.map { it.id }.toSet()
+            shoppingNow().filter { it.shared && it.id !in known }.forEach { deleteShopping(it.id) }
+        }
+    }
+
+    @Transaction
+    suspend fun putAway(item: Item) {
+        save(item)
+        deleteShopping(item.remoteId)
+    }
+
     @Query("SELECT * FROM products WHERE barcode = :barcode")
     suspend fun product(barcode: String): Product?
 
     @Upsert suspend fun save(product: Product)
 }
 
-@Database(entities = [Item::class, Product::class, Remembered::class, Outcome::class], version = 4)
+@Database(
+    entities = [Item::class, Product::class, Remembered::class, Outcome::class, ShoppingEntry::class, OpenDays::class],
+    version = 5,
+)
 abstract class PantryDatabase : RoomDatabase() {
     abstract fun dao(): PantryDao
 
@@ -227,12 +298,25 @@ abstract class PantryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE items ADD COLUMN openedDay INTEGER")
+                db.execSQL("ALTER TABLE items ADD COLUMN sealedExpiryDay INTEGER")
+                db.execSQL("ALTER TABLE items ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE shopping (name TEXT NOT NULL, category TEXT NOT NULL, quantity INTEGER NOT NULL, " +
+                        "ticked INTEGER NOT NULL, id TEXT NOT NULL, shared INTEGER NOT NULL, PRIMARY KEY(id))",
+                )
+                db.execSQL("CREATE TABLE open_days (nameKey TEXT NOT NULL, days INTEGER NOT NULL, PRIMARY KEY(nameKey))")
+            }
+        }
+
         @Volatile private var instance: PantryDatabase? = null
 
         fun get(context: Context): PantryDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, PantryDatabase::class.java, "pantry.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
     }
 }

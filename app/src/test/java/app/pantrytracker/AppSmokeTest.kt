@@ -10,6 +10,7 @@ import app.pantrytracker.ui.PantryTheme
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -123,6 +124,36 @@ open class AppSmokeTest {
         waitFor("Expires today")
         assertEquals(0, counted())
 
+        // Opening it shortens nothing here, as it expires today, but marks it. Undo takes that back.
+        app.onNodeWithContentDescription("Remove Full cream milk").performClick()
+        app.onNodeWithText("Just opened").performClick()
+        waitFor("New expiry date")
+        screenshot("open")
+        app.onNodeWithText("Mark as opened").performClick()
+        waitFor("fridge, opened")
+        app.onNodeWithText("Full cream milk").performClick()
+        waitFor("Edit item")
+        app.onNodeWithText("Opened ${formatDay(now.toEpochDay())}").performScrollTo()
+        screenshot("edit-opened")
+        app.onNodeWithText("Undo").performClick()
+        app.onNodeWithText("Not opened").assertExists()
+        app.onNodeWithText("Save").performClick()
+        app.waitUntil(10_000) { runBlocking { dao.itemsNow().single().openedDay == null } }
+
+        // Produce gets an estimate, which follows the name and the location until a date is chosen.
+        app.onNodeWithContentDescription("Add food").performClick()
+        app.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Banana")
+        waitFor("Expiry date (estimate)")
+        waitFor("Fruit & veg")
+        waitFor(formatDay(now.plusDays(5).toEpochDay()))
+        screenshot("estimate")
+        app.onNode(hasSetTextAction() and hasText("Banana")).performTextInput(" bread")
+        app.onAllNodesWithText("Banana bread").assertCountEquals(1)
+        app.onNodeWithText("Choose a date").assertExists()
+        app.onAllNodesWithText("Fruit & veg").assertCountEquals(0)
+        app.onNodeWithText("Cancel").performClick()
+        waitFor("Expires today")
+
         // Typing a repeat item suggests it from the third letter, and fills in its details.
         app.onNodeWithContentDescription("Add food").performClick()
         val name = app.onNode(hasSetTextAction() and hasText("Name"))
@@ -194,6 +225,44 @@ open class AppSmokeTest {
             dao.itemsNow().filter { it.name != "Full cream milk" }.forEach { dao.delete(it.remoteId) }
         }
 
+        // Using up the last of something can put it on the list.
+        app.onNodeWithContentDescription("Remove Full cream milk").performClick()
+        app.onNodeWithText("Add to shopping list").performClick()
+        screenshot("remove-and-buy")
+        app.onNodeWithText("Used").performClick()
+        waitFor("Nothing here yet")
+        app.onNodeWithText("Shopping").performClick()
+        waitFor("Full cream milk")
+        for (typed in listOf("Bananas", "Rice x 2")) {
+            app.onNodeWithContentDescription("Add to the list").performClick()
+            app.waitForIdle()
+            app.onNode(hasSetTextAction()).performTextInput(typed)
+            app.onNodeWithContentDescription("Add to list").performClick()
+        }
+        waitFor("Rice × 2")
+        waitFor("3 to buy")
+        app.onNodeWithText("Full cream milk").performClick()
+        app.onNodeWithText("Bananas").performClick()
+        waitFor("In the trolley")
+        waitFor("1 to buy")
+        screenshot("shopping")
+        app.onNodeWithText("Put away 2").performScrollTo().performClick()
+        waitFor("Add the dates you know")
+        waitFor("Expiry date (estimate)")
+        screenshot("put-away")
+        app.onNodeWithText("Choose a date").performScrollTo().performClick() // Milk, for today.
+        app.onNode(hasText("Put away") and hasClickAction()).performClick()
+        app.waitUntil(10_000) {
+            app.onAllNodesWithText("1 to buy").fetchSemanticsNodes().isNotEmpty() &&
+                app.onAllNodesWithText("In the trolley").fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(listOf("Rice"), runBlocking { dao.shoppingNow().map { it.name } })
+        app.onNodeWithText("Items").performClick()
+        waitFor("Expires today, fridge")
+        app.onNodeWithText("Good for now").performClick() // Collapsed earlier.
+        waitFor("Expires in 5 days (estimate), pantry")
+        runBlocking { dao.itemsNow().filter { it.name == "Bananas" }.forEach { dao.delete(it.remoteId) } }
+
         // The widget opens an empty form.
         app.runOnUiThread { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(app.activity, Intent(ACTION_ADD)) }
         waitFor("Add item")
@@ -205,10 +274,10 @@ open class AppSmokeTest {
         app.onNodeWithText("OK").performClick()
         waitFor("Clean-up is due today")
         screenshot("cleanup")
-        waitFor("This month: 7 used, 2 discarded")
+        waitFor("This month: 8 used, 2 discarded")
         app.onNodeWithText("Used and discarded").performScrollTo().performClick()
         waitFor("Thrown out most")
-        waitFor("77%")
+        waitFor("80%")
         screenshot("history")
         app.onNodeWithContentDescription("Back").performClick()
         app.onNodeWithText("Finish clean-up").performClick()

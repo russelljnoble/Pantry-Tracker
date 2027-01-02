@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.pantrytracker.data.Item
 import app.pantrytracker.data.Outcome
 import app.pantrytracker.data.PantryDatabase
+import app.pantrytracker.data.ShoppingEntry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -115,7 +116,7 @@ class HouseholdSyncTest {
         // Start with the rules from before there was a history.
         val rules = File("../firestore.rules").readText()
         val historyRules = rules.substring(rules.indexOf("      // What was used"), rules.lastIndexOf("    }\n  }\n}"))
-        publishRules(rules.replace(historyRules, ""))
+        publishRules(rules.replace(historyRules, "").replace(", 'openedDay', 'sealedExpiryDay', 'estimated'", ""))
 
         run { household.save(Item(name = "Rice", remoteId = "rice")) }
         val wrong = runCatching { run { household.join("ZZZZ-9999") } }.exceptionOrNull()
@@ -152,10 +153,30 @@ class HouseholdSyncTest {
         assertNull(household.problem.value)
         assertNull(otherReads("$code/history/first"))
 
+        // Nor are opened items lost: the household gets what it accepts, and this phone keeps the rest.
+        waitFor("the shopping list to be refused") { household.shoppingProblem.value != null }
+        run { household.addShopping(ShoppingEntry("Bread", "Bakery", id = "bread")) }
+        val milk = Item(name = "Milk", expiryDay = day + 30, remoteId = "milk")
+        run { household.save(milk) }
+        run { household.open(milk, milk.opened(day, 7, "Fridge", "milk")) }
+        waitFor("the opened date to be sent") { otherReads("$code/items/milk")?.contains("${day + 7}") == true }
+        waitFor("the opened milk to settle") { dao.itemsNow().single { it.name == "Milk" }.openedDay == day }
+        assertTrue("openedDay" !in otherReads("$code/items/milk")!!)
+
         // Once the rules are published, it is sent on reopening, and travels both ways.
         publishRules(rules)
         household.startSync()
         waitFor("the history to be sent") { otherReads("$code/history/first") != null }
+        waitFor("the opened day to be sent") { otherReads("$code/items/milk")!!.contains("openedDay") }
+        waitFor("the list to be sent") { otherReads("$code/shopping/bread") != null }
+        otherWrites("$code/shopping/bread", "ticked", """{"booleanValue":true}""")
+        waitFor("the tick to arrive") { dao.shoppingNow().single().ticked }
+        run { household.addShopping(ShoppingEntry("bread ", "Other")) } // Back on the list, not on it twice.
+        waitFor("the tick to be taken off") { otherReads("$code/shopping/bread")!!.contains("\"booleanValue\": false") }
+        assertEquals(1, run { dao.shoppingNow() }.size)
+        run { household.putAway(Item(name = "Bread", remoteId = "bread")) }
+        waitFor("Bread to be put away") { otherReads("$code/shopping/bread") == null && otherReads("$code/items/bread") != null }
+        run { dao.itemsNow().filter { it.name != "Oats" }.forEach { household.delete(it) } }
         waitFor("the problem to clear") { household.historyProblem.value == null }
         waitFor("the history to be confirmed") { dao.unsharedOutcomes().isEmpty() }
         val fields = """{"name":{"stringValue":"Ham"},"category":{"stringValue":"Other"},"used":{"booleanValue":false},""" +

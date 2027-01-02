@@ -54,11 +54,13 @@ import app.pantrytracker.data.LOCATIONS
 import app.pantrytracker.data.Remembered
 import app.pantrytracker.data.remembered
 import app.pantrytracker.data.suggestions
+import app.pantrytracker.unopened
 
 @Composable
 fun EditScreen(model: PantryViewModel, openDateCamera: () -> Unit, onClose: () -> Unit) {
     val draft = model.draft
     var pickingDate by rememberSaveable { mutableStateOf(false) }
+    var opening by rememberSaveable { mutableStateOf(false) }
     val known by model.remembered.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
@@ -90,7 +92,7 @@ fun EditScreen(model: PantryViewModel, openDateCamera: () -> Unit, onClose: () -
 
             FieldCard {
                 TextField(
-                    draft.name, { model.draft = model.draft.copy(name = it) }, Modifier.fillMaxWidth(),
+                    draft.name, model::typeName, Modifier.fillMaxWidth(),
                     label = { Text("Name") }, singleLine = true, keyboardOptions = sentences, colors = plainField(),
                     trailingIcon = if (draft.id != 0L) null else ({
                         IconButton(onClick = scan) {
@@ -113,14 +115,23 @@ fun EditScreen(model: PantryViewModel, openDateCamera: () -> Unit, onClose: () -
                 )
             }
 
-            ExpiryCard(draft.expiryDay, today, openDateCamera, openCalendar = { pickingDate = true }) {
-                model.draft = model.draft.copy(expiryDay = it)
+            ExpiryCard(
+                draft.expiryDay, today, draft.estimated, openCamera = { model.dateFor = null; openDateCamera() },
+                openCalendar = { pickingDate = true },
+            ) { model.setDate(null, it) }
+
+            if (draft.id != 0L) Panel(spacing = 0) {
+                val openedDay = draft.openedDay
+                CardRow(if (openedDay == null) "Not opened" else "Opened ${formatDay(openedDay)}") {
+                    if (openedDay == null) TextButton(onClick = { opening = true }, enabled = draft.name.isNotBlank()) { Text("Mark as opened") }
+                    else TextButton(onClick = { model.draft = model.draft.unopened() }) { Text("Undo") }
+                }
             }
 
             Panel(spacing = 0) {
-                MenuRow("Where it lives", LOCATIONS, draft.location) { model.draft = model.draft.copy(location = it) }
+                MenuRow("Where it lives", LOCATIONS, draft.location, onSelect = model::chooseLocation)
                 Line()
-                MenuRow("Category", CATEGORIES, draft.category, emoji = true) { model.draft = model.draft.copy(category = it) }
+                MenuRow("Category", CATEGORIES, draft.category, emoji = true, onSelect = model::chooseCategory)
                 Line()
                 CardRow("Quantity") {
                     Stepper(draft.quantity, 1..Int.MAX_VALUE) { model.draft = model.draft.copy(quantity = it) }
@@ -146,10 +157,15 @@ fun EditScreen(model: PantryViewModel, openDateCamera: () -> Unit, onClose: () -
         DayPickerDialog(
             initial = draft.expiryDay ?: today,
             onDismiss = { pickingDate = false },
-            onClear = { model.draft = model.draft.copy(expiryDay = null); pickingDate = false },
+            onClear = { model.setDate(null, null); pickingDate = false },
             startWithCalendar = true,
-            onPick = { model.draft = model.draft.copy(expiryDay = it); pickingDate = false },
+            onPick = { model.setDate(null, it); pickingDate = false },
         )
+    }
+    if (opening) OpenDialog(model, model.tidyDraft(), onDismiss = { opening = false }) { days, location ->
+        opening = false
+        model.open(model.tidyDraft(), days, location)
+        onClose()
     }
 }
 
@@ -158,15 +174,15 @@ private fun Inset(content: @Composable () -> Unit) = Box(Modifier.padding(horizo
 
 /** A card for text fields, which bring their own padding. */
 @Composable
-private fun FieldCard(content: @Composable ColumnScope.() -> Unit) = Surface(
+fun FieldCard(content: @Composable ColumnScope.() -> Unit) = Surface(
     Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 6.dp),
     shape = cardShape(first = true, last = true), color = MaterialTheme.colorScheme.surfaceContainerLowest,
 ) { Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), content = content) }
 
 /** The date, with wheels that open under it when tapped. */
 @Composable
-private fun ExpiryCard(
-    day: Long?, today: Long, openCamera: () -> Unit, openCalendar: () -> Unit, onChange: (Long?) -> Unit,
+fun ExpiryCard(
+    day: Long?, today: Long, estimated: Boolean, openCamera: () -> Unit, openCalendar: () -> Unit, onChange: (Long?) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     // What the wheels last reported. A different date came from the calendar, so they start again from it.
@@ -184,7 +200,7 @@ private fun ExpiryCard(
                 }.padding(vertical = 8.dp),
             ) {
                 Text(
-                    "Expiry date", style = MaterialTheme.typography.bodyMedium,
+                    if (estimated) "Expiry date (estimate)" else "Expiry date", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
@@ -203,6 +219,11 @@ private fun ExpiryCard(
                 Icon(Icons.Filled.DateRange, contentDescription = "Use calendar", tint = MaterialTheme.colorScheme.primary)
             }
         }
+        if (estimated) Text(
+            "A typical time for fresh produce. Change it if yours looks riper or fresher.",
+            Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (open && day != null) {
             // Without this, a wheel that reaches its end would start scrolling the form.
             val keepScroll = remember {
@@ -229,7 +250,7 @@ fun Choices(options: List<String>, selected: String, onSelect: (String) -> Unit)
 }
 
 @Composable
-private fun Suggestions(matches: List<Remembered>, onPick: (Remembered) -> Unit) {
+fun Suggestions(matches: List<Remembered>, onPick: (Remembered) -> Unit) {
     Surface(
         Modifier.padding(horizontal = 8.dp, vertical = 4.dp), shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,

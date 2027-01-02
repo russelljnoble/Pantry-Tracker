@@ -84,3 +84,15 @@ test('history is for members only, and has a fixed shape', async () => {
   await assertSucceeds(getDocs(collection(bob, 'households', CODE, 'history')));
   await assertSucceeds(deleteDoc(entry(bob)));
 });
+
+test('the shopping list and opened items are for members, with a fixed shape', async () => {
+  const entry = (db) => doc(db, 'households', CODE, 'shopping', 'one');
+  const bread = { name: 'Bread', category: 'Bakery', quantity: 1, ticked: false };
+  await assertSucceeds(setDoc(entry(as('ann')), bread));
+  await assertSucceeds(updateDoc(entry(as('ann')), { ticked: true }));
+  await assertFails(setDoc(entry(as('ann')), { ...bread, extra: 1 }));
+  await assertFails(setDoc(entry(as('ann')), { ...bread, quantity: 'two' }));
+  await assertFails(getDoc(entry(as('bob'))));
+  await assertFails(setDoc(entry(as('bob')), bread));
+  await assertSucceeds(setDoc(milk(as('ann')), { name: 'Milk', openedDay: 20000, sealedExpiryDay: null, estimated: false }));
+});

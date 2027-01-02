@@ -4,9 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.material3.Button
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +16,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -29,7 +28,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +59,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -78,9 +81,12 @@ import app.pantrytracker.WidgetTap
 import app.pantrytracker.data.Item
 import app.pantrytracker.data.LOCATIONS
 import app.pantrytracker.data.Outcome
+import app.pantrytracker.data.ShoppingEntry
 import app.pantrytracker.data.tagList
 import app.pantrytracker.expiryText
 import app.pantrytracker.freshness
+import app.pantrytracker.opened
+import app.pantrytracker.openedLocation
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -297,6 +303,7 @@ private fun EmptyPantry(filtered: Boolean) {
 @Composable
 fun rememberRemover(model: PantryViewModel, scope: CoroutineScope, snackbar: SnackbarHostState): (Item) -> Unit {
     var asking by remember { mutableStateOf<Item?>(null) }
+    var opening by remember { mutableStateOf<Item?>(null) }
     val household by model.householdCode.collectAsStateWithLifecycle()
 
     fun offerUndo(message: String, undo: () -> Unit) {
@@ -315,23 +322,39 @@ fun rememberRemover(model: PantryViewModel, scope: CoroutineScope, snackbar: Sna
                 model.delete(item)
                 offerUndo("${item.name} deleted") { model.restore(item) }
             },
-            onFinish = { used, quantity ->
+            onOpen = { asking = null; opening = item },
+            onFinish = { used, quantity, addToList ->
                 asking = null
                 val outcome = Outcome(item.name, item.category, used, quantity, LocalDate.now().toEpochDay())
                 model.finish(item, outcome)
+                val entry = ShoppingEntry(item.name, item.category)
+                if (addToList) model.addToShopping(entry)
                 val what = if (quantity > 1) "$quantity × ${item.name}" else item.name
-                offerUndo("$what marked as ${if (used) "used" else "discarded"}") { model.undoFinish(item, outcome) }
+                offerUndo("$what marked as ${if (used) "used" else "discarded"}") {
+                    model.undoFinish(item, outcome)
+                    if (addToList) model.removeFromShopping(entry) // Does nothing if it was on the list already.
+                }
             },
         )
+    }
+    opening?.let { item ->
+        OpenDialog(model, item, onDismiss = { opening = null }) { days, location ->
+            opening = null
+            val opened = model.open(item, days, location)
+            offerUndo("${item.name} marked as opened") { model.undoOpen(item, opened) }
+        }
     }
     return { asking = it }
 }
 
 @Composable
 private fun RemoveDialog(
-    item: Item, inHousehold: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit, onFinish: (Boolean, Int) -> Unit,
+    item: Item, inHousehold: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit, onOpen: () -> Unit,
+    onFinish: (used: Boolean, quantity: Int, addToList: Boolean) -> Unit,
 ) {
     var quantity by remember(item) { mutableIntStateOf(1) }
+    var addToList by remember(item) { mutableStateOf(false) }
+    val last = quantity == item.quantity
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("What happened to ${item.name}?") },
@@ -343,8 +366,16 @@ private fun RemoveDialog(
                         Text("All ${item.quantity}")
                     }
                 }
-                Button(onClick = { onFinish(true, quantity) }, Modifier.fillMaxWidth()) { Text("Used") }
-                Button(onClick = { onFinish(false, quantity) }, Modifier.fillMaxWidth(), colors = quietButton()) { Text("Discarded") }
+                if (last) Row(
+                    Modifier.fillMaxWidth().toggleable(addToList, role = Role.Checkbox) { addToList = it }.heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(addToList, onCheckedChange = null)
+                    Text("Add to shopping list", color = MaterialTheme.colorScheme.onSurface)
+                }
+                Button(onClick = { onFinish(true, quantity, last && addToList) }, Modifier.fillMaxWidth()) { Text("Used") }
+                Button(onClick = { onFinish(false, quantity, last && addToList) }, Modifier.fillMaxWidth(), colors = quietButton()) { Text("Discarded") }
+                if (item.openedDay == null) Button(onClick = onOpen, Modifier.fillMaxWidth(), colors = quietButton()) { Text("Just opened") }
                 TextButton(
                     onClick = onDelete, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -357,6 +388,42 @@ private fun RemoveDialog(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The steps get longer, so that a few taps reach any of them. */
+private val OPEN_DAYS = (1..14) + listOf(21, 30, 60, 90, 180, 365)
+
+/** Asks how long an opened item keeps. Shows once the usual answer for it is known. */
+@Composable
+fun OpenDialog(model: PantryViewModel, item: Item, onDismiss: () -> Unit, onOpen: (Int, String) -> Unit) {
+    var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
+    var location by rememberSaveable { mutableStateOf(openedLocation(item)) }
+    LaunchedEffect(item.remoteId) { if (chosen == null) chosen = model.openDays(item) }
+    val days = chosen ?: return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Open ${item.name}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardRow("Use within") {
+                    Stepper(days, 1..OPEN_DAYS.last()) { new ->
+                        chosen = if (new > days) OPEN_DAYS.first { it > days } else OPEN_DAYS.last { it < days }
+                    }
+                    Text(if (days == 1) "day" else "days")
+                }
+                MenuRow("Keep it in", LOCATIONS, location) { location = it }
+                val day = item.opened(LocalDate.now().toEpochDay(), days, location, item.remoteId).expiryDay!!
+                Text("New expiry date: ${formatDay(day)}", color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "This is a typical time. If the pack gives its own, use that. It's remembered for next time." +
+                        if (item.quantity > 1) " One is opened; the rest keep their date." else "",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onOpen(days, location) }) { Text("Mark as opened") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -395,7 +462,9 @@ private fun ItemRow(
                     Text(
                         buildAnnotatedString {
                             withStyle(SpanStyle(expiry, fontWeight = FontWeight.SemiBold)) { append(expiryText(item.expiryDay, today)) }
+                            if (item.estimated) append(" (estimate)")
                             append(", ${item.location.lowercase()}")
+                            if (item.openedDay != null) append(", opened")
                         },
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

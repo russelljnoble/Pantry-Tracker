@@ -27,7 +27,7 @@ fun PantryUi(model: PantryViewModel) {
             when (model.widgetTap) {
                 // Leaves a form that is already open alone, so nothing typed is lost.
                 WidgetTap.TYPE -> {
-                    if (nav.currentDestination?.route !in setOf("edit", "date")) {
+                    if (nav.currentDestination?.route !in setOf("edit", "date", "putaway")) {
                         model.edit(Item())
                         openForm()
                     }
@@ -47,6 +47,17 @@ fun PantryUi(model: PantryViewModel) {
             composable("items") {
                 ItemsScreen(model, openForm, openAppearance) { location -> BottomBar(nav, "items") { add(location) } }
             }
+            composable("shopping") {
+                ShoppingScreen(model, openPutAway = { nav.navigate("putaway") { launchSingleTop = true } }) { onAdd ->
+                    BottomBar(nav, "shopping", "Add to the list", onAdd)
+                }
+            }
+            composable("putaway") {
+                PutAwayScreen(
+                    model, openDateCamera = { nav.navigate("date") { launchSingleTop = true } },
+                    onClose = { nav.popBackStack("putaway", inclusive = true) },
+                )
+            }
             composable("cleanup") {
                 CleanupScreen(model, openForm, openHistory = { nav.navigate("history") { launchSingleTop = true } }) {
                     BottomBar(nav, "cleanup") { add(null) }
@@ -63,14 +74,16 @@ fun PantryUi(model: PantryViewModel) {
             }
             composable("date") {
                 val close = { nav.popBackStack("date", inclusive = true) }
-                DateCameraScreen(onClose = { close() }) { model.draft = model.draft.copy(expiryDay = it); close() }
+                DateCameraScreen(onClose = { close() }) { model.setDate(model.dateFor, it); close() }
             }
         }
     }
 }
 
 @Composable
-private fun BottomBar(nav: NavHostController, current: String, onAdd: () -> Unit) = FloatingBar(
+private fun BottomBar(
+    nav: NavHostController, current: String, addLabel: String = "Add food", onAdd: () -> Unit,
+) = FloatingBar(
     current,
     onTab = { route ->
         nav.navigate(route) {
@@ -79,7 +92,7 @@ private fun BottomBar(nav: NavHostController, current: String, onAdd: () -> Unit
             restoreState = true
         }
     },
-    onAdd = onAdd,
+    addLabel = addLabel, onAdd = onAdd,
 )
 
 /** Today's date, refreshed when the app returns to the foreground. */
